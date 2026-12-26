@@ -1,0 +1,256 @@
+--- **Functional** - Voice control for player menu functions (AWACS, FLIGHTCONTROL, AIRBOSS).
+--
+-- Receives recognised voice commands as JSON over UDP from dcs_voice.py and calls the same
+-- functions that the F10 menus call. Received text is never executed: only commands listed
+-- in VOICECONTROL.Commands are accepted.
+--
+-- Needs `require` and `package` de-sanitized in MissionScripting.lua. Load after Moose.lua.
+--
+--     local voice = VOICECONTROL:New(10310)
+--     voice:AddAwacs(myawacs)            -- #AWACS
+--     voice:AddFlightControl(myatc)      -- #FLIGHTCONTROL, more than one is fine
+--     voice:AddAirboss(myairboss)        -- #AIRBOSS, more than one is fine
+--     voice:Start()
+--
+-- @type VOICECONTROL
+-- @field #string ClassName
+-- @field #boolean verbose If true, show received commands to the player.
+-- @extends Core.Base#BASE
+VOICECONTROL = {
+  ClassName = "VOICECONTROL",
+  version   = "0.1.0",
+  verbose   = true,
+}
+
+--- Allowed commands per facility: method name, optional argument, optional check.
+-- @field Commands
+VOICECONTROL.Commands = {
+  AWACS = {
+    CHECK_IN     = { "_CheckIn" },
+    CHECK_OUT    = { "_CheckOut" },
+    PICTURE      = { "_Picture" },
+    BOGEY_DOPE   = { "_BogeyDope" },
+    DECLARE      = { "_Declare" },
+    SHOW_TASK    = { "_Showtask" },
+    INFO         = { "_ShowAwacsInfo" },
+    COMMIT       = { "_Commit",    nil, "cap" },
+    UNABLE       = { "_Unable",    nil, "cap" },
+    ABORT        = { "_TaskAbort", nil, "cap" },
+    VID_HOSTILE  = { "_VID", "ENEMY",    "vid" },
+    VID_NEUTRAL  = { "_VID", "NEUTRAL",  "vid" },
+    VID_FRIENDLY = { "_VID", "FRIENDLY", "vid" },
+  },
+  ATC = {
+    RADIO_CHECK     = { "_PlayerRadioCheck" },
+    AIRBASE_INFO    = { "_PlayerInfoAirbase" },
+    ATIS            = { "_PlayerInfoATIS" },
+    TRAFFIC         = { "_PlayerInfoTraffic" },
+    TAXI            = { "_PlayerRequestTaxi" },
+    ABORT_TAXI      = { "_PlayerAbortTaxi" },
+    TAKEOFF         = { "_PlayerRequestTakeoff" },
+    ABORT_TAKEOFF   = { "_PlayerAbortTakeoff" },
+    INBOUND         = { "_PlayerRequestInbound" },
+    ABORT_INBOUND   = { "_PlayerAbortInbound" },
+    VECTOR          = { "_PlayerVectorInbound" },
+    HOLDING         = { "_PlayerHolding" },
+    ABORT_HOLDING   = { "_PlayerAbortHolding" },
+    DIRECT_APPROACH = { "_PlayerRequestDirectLanding" },
+    CONFIRM_LANDING = { "_PlayerConfirmLanding" },
+    ABORT_LANDING   = { "_PlayerAbortLanding" },
+    PARKING         = { "_PlayerRequestParking" },
+    CANCEL_PARKING  = { "_PlayerCancelParking" },
+    ARRIVED         = { "_PlayerArrived" },
+  },
+  CARRIER = {
+    MARSHAL             = { "_RequestMarshal" },
+    COMMENCE            = { "_RequestCommence" },
+    REFUELING           = { "_RequestRefueling" },
+    SPINNING            = { "_RequestSpinning" },
+    EMERGENCY           = { "_RequestEmergency" },
+    LSO_RADIO_CHECK     = { "_LSORadioCheck" },
+    MARSHAL_RADIO_CHECK = { "_MarshalRadioCheck" },
+    CARRIER_INFO        = { "_DisplayCarrierInfo" },
+    WEATHER             = { "_DisplayCarrierWeather" },
+    STATUS              = { "_DisplayPlayerStatus" },
+    GRADES              = { "_DisplayPlayerGrades" },
+  },
+}
+
+--- Create a new VOICECONTROL object.
+-- @param #VOICECONTROL self
+-- @param #number Port (Optional) UDP port. Default 10310.
+-- @param #string Host (Optional) Address to listen on. Default "127.0.0.1", so only this PC can send.
+-- @return #VOICECONTROL self
+function VOICECONTROL:New(Port, Host)
+  local self = BASE:Inherit(self, BASE:New()) -- #VOICECONTROL
+  self.port = Port or 10310
+  self.host = Host or "127.0.0.1"
+  self.lid  = string.format("VOICECONTROL %d | ", self.port)
+  self.facilities = { AWACS = {}, ATC = {}, CARRIER = {} }
+  return self
+end
+
+function VOICECONTROL:AddAwacs(Awacs)
+  table.insert(self.facilities.AWACS, Awacs)
+  return self
+end
+
+function VOICECONTROL:AddFlightControl(FlightControl)
+  table.insert(self.facilities.ATC, FlightControl)
+  return self
+end
+
+function VOICECONTROL:AddAirboss(Airboss)
+  table.insert(self.facilities.CARRIER, Airboss)
+  return self
+end
+
+--- Open the socket and start polling.
+-- @param #VOICECONTROL self
+-- @return #VOICECONTROL self
+function VOICECONTROL:Start()
+  if self.udp then return self end
+  if not (require and package) then
+    self:E(self.lid.."require/package are sanitized, see MissionScripting.lua")
+    return self
+  end
+  if not string.find(package.path, ".\\LuaSocket\\?.lua", 1, true) then
+    package.path = package.path..";.\\LuaSocket\\?.lua;"
+  end
+  if not string.find(package.cpath, ".\\LuaSocket\\?.dll", 1, true) then
+    package.cpath = package.cpath..";.\\LuaSocket\\?.dll;"
+  end
+  local udp = require("socket").udp()
+  udp:settimeout(0) -- never block the sim
+  local ok, err = udp:setsockname(self.host, self.port)
+  if not ok then
+    self:E(self.lid.."cannot bind port: "..tostring(err))
+    udp:close()
+    return self
+  end
+  self.udp = udp
+  self.timer = TIMER:New(self._Poll, self)
+  self.timer:Start(1, 0.2)
+  -- Free the port when the mission ends, else a restart cannot bind it.
+  self:HandleEvent(EVENTS.MissionEnd, self._OnMissionEnd)
+  self:I(self.lid.."listening on "..self.host..", version "..self.version)
+  return self
+end
+
+--- Stop polling and close the socket.
+-- @param #VOICECONTROL self
+-- @return #VOICECONTROL self
+function VOICECONTROL:Stop()
+  if self.timer then self.timer:Stop() self.timer = nil end
+  if self.udp then self.udp:close() self.udp = nil end
+  return self
+end
+
+function VOICECONTROL:_OnMissionEnd(EventData)
+  self:Stop()
+end
+
+--- [Internal] Read waiting packets, at most 10 per call.
+function VOICECONTROL:_Poll()
+  for _ = 1, 10 do
+    local data = self.udp and self.udp:receive()
+    if not data then return end
+    local ok, err = pcall(self._OnPacket, self, data)
+    if not ok then self:E(self.lid.."error: "..tostring(err)) end
+  end
+end
+
+--- [Internal] Find the living unit of a player.
+-- @return Wrapper.Unit#UNIT
+function VOICECONTROL:_FindPlayerUnit(PlayerName)
+  for _, side in ipairs({ coalition.side.BLUE, coalition.side.RED, coalition.side.NEUTRAL }) do
+    for _, dcsunit in pairs(coalition.getPlayers(side) or {}) do
+      if dcsunit:getPlayerName() == PlayerName then
+        return UNIT:FindByName(dcsunit:getName())
+      end
+    end
+  end
+end
+
+--- [Internal] Choose the facility: same coalition, then the ATC in control of the flight, then the nearest.
+function VOICECONTROL:_FindFacility(Kind, Unit, Group)
+  local side = Unit:GetCoalition()
+  if Kind == "AWACS" then
+    for _, awacs in ipairs(self.facilities.AWACS) do
+      if awacs.coalition == side then return awacs end
+    end
+    return nil
+  end
+  local flight = Kind == "ATC" and _DATABASE:GetOpsGroup(Group:GetName()) or nil
+  local best, bestdist
+  for _, facility in ipairs(self.facilities[Kind]) do
+    local fside = facility:GetCoalition()
+    if fside == side or (Kind == "ATC" and fside == coalition.side.NEUTRAL) then
+      if flight and facility:IsControlling(flight) then return facility end
+      local dist = Unit:GetCoordinate():Get2DDistance(facility:GetCoordinate())
+      if not bestdist or dist < bestdist then best, bestdist = facility, dist end
+    end
+  end
+  return best
+end
+
+--- [Internal] Same conditions as the AWACS F10 menu.
+function VOICECONTROL:_IsAllowed(Check, Awacs)
+  if Check == "cap" then return Awacs.PlayerCapAssignment and true or false end
+  if Check == "vid" then
+    return Awacs.AwacsROE == AWACS.ROE.POLICE or Awacs.AwacsROE == AWACS.ROE.VID
+  end
+  return true
+end
+
+--- [Internal] Handle one packet.
+function VOICECONTROL:_OnPacket(Data)
+  local ok, msg = pcall(net.json2lua, Data)
+  if not ok or type(msg) ~= "table" or type(msg.player) ~= "string" then
+    self:E(self.lid.."bad packet")
+    return
+  end
+  local unit = self:_FindPlayerUnit(msg.player)
+  if not unit then
+    self:E(self.lid.."player not in a unit: "..msg.player)
+    return
+  end
+  local group = unit:GetGroup()
+
+  if msg.cmd == "SAY_AGAIN" then
+    MESSAGE:New("Say again?", 5, "Voice"):ToGroup(group)
+    return
+  end
+
+  local commands = VOICECONTROL.Commands[msg.facility]
+  local command  = commands and commands[msg.cmd]
+  if not command then
+    self:E(self.lid.."unknown command")
+    return
+  end
+
+  local facility = self:_FindFacility(msg.facility, unit, group)
+  if not facility then
+    MESSAGE:New("No "..msg.facility.." available.", 5, "Voice"):ToGroup(group)
+    return
+  end
+  if not self:_IsAllowed(command[3], facility) then
+    MESSAGE:New(msg.cmd.." is not available.", 5, "Voice"):ToGroup(group)
+    return
+  end
+
+  if self.verbose then
+    MESSAGE:New(msg.facility..": "..msg.cmd, 5, "Voice"):ToGroup(group)
+  end
+  self:I(self.lid..msg.player.." -> "..msg.facility.." "..msg.cmd)
+
+  -- AWACS takes the GROUP, FLIGHTCONTROL the group name, AIRBOSS the unit name.
+  local method = facility[command[1]]
+  if msg.facility == "AWACS" then
+    method(facility, group, command[2] and AWACS.IFF[command[2]] or nil)
+  elseif msg.facility == "ATC" then
+    method(facility, group:GetName())
+  else
+    method(facility, unit:GetName())
+  end
+end
