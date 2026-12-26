@@ -4,13 +4,20 @@
 
     python dcs_voice.py --player "YourName" --text     type commands, no microphone
     python dcs_voice.py --player "YourName"            microphone and push-to-talk
+    python dcs_voice.py --test AWACS                   speak all commands, get a hit rate (no DCS)
+    python dcs_voice.py --replay recordings/<folder>   same recordings, e.g. with another --model
 """
 import argparse
+import csv
 import json
 import queue
 import re
 import socket
+import statistics
 import sys
+import time
+import wave
+from pathlib import Path
 
 from rapidfuzz import fuzz
 
@@ -77,6 +84,11 @@ PHRASES = {
         "GRADES": ["my grades", "say grades"],
     },
 }
+
+# Said before each command in the test, as on the radio.
+TEST_PREFIX = {"AWACS": "Darkstar, Enfield one one,",
+               "ATC": "Batumi Tower, Enfield one one,",
+               "CARRIER": "Mother, Enfield one one,"}
 
 
 def normalize(text):
@@ -145,16 +157,140 @@ def run_text(sender):
             print("Start with awacs, atc or carrier.")
 
 
+class Recognizer:
+    def __init__(self, args):
+        import numpy as np
+        from faster_whisper import WhisperModel
+
+        print(f"Loading {args.model} ({args.device}) ...", flush=True)
+        self.model = WhisperModel(args.model, device=args.device,
+                                  compute_type="int8" if args.device == "cpu" else "float16")
+        self.hotwords = {f: ", ".join(p[0] for p in c.values()) for f, c in PHRASES.items()}
+        # The first run is slow. Do it now, not on the first radio call.
+        list(self.model.transcribe(np.zeros(SAMPLE_RATE, "float32"), language="en")[0])
+
+    def transcribe(self, audio, facility):
+        """Return (text, seconds needed)."""
+        start = time.perf_counter()
+        segments, _ = self.model.transcribe(audio, language="en", beam_size=5, vad_filter=True,
+                                            condition_on_previous_text=False,
+                                            hotwords=self.hotwords[facility])
+        text = " ".join(s.text.strip() for s in segments)
+        return text, time.perf_counter() - start
+
+
+def save_wav(path, audio):
+    import numpy as np
+    with wave.open(str(path), "wb") as f:
+        f.setnchannels(1)
+        f.setsampwidth(2)
+        f.setframerate(SAMPLE_RATE)
+        f.writeframes((np.clip(audio, -1, 1) * 32767).astype("<i2").tobytes())
+
+
+def load_wav(path):
+    import numpy as np
+    with wave.open(str(path), "rb") as f:
+        if (f.getnchannels(), f.getsampwidth(), f.getframerate()) != (1, 2, SAMPLE_RATE):
+            raise SystemExit(f"{path}: need mono, 16 bit, {SAMPLE_RATE} Hz")
+        return np.frombuffer(f.readframes(f.getnframes()), "<i2").astype("float32") / 32768
+
+
+def record_until_enter(mic):
+    import numpy as np
+    import sounddevice as sd
+    chunks = []
+    with sd.InputStream(samplerate=SAMPLE_RATE, channels=1, dtype="float32", device=mic,
+                        callback=lambda data, *_: chunks.append(data[:, 0].copy())):
+        input("     ... recording, Enter = stop ")
+    return np.concatenate(chunks) if chunks else np.zeros(0, "float32")
+
+
+def check_recording(recognizer, audio, facility, command):
+    text, seconds = recognizer.transcribe(audio, facility)
+    heard, score = parse(text, facility)
+    result = "OK" if heard == command else "WRONG" if heard else "SAY_AGAIN"
+    print(f'     {result:9} "{text}" -> {heard or "-"} ({score:.0f}), {seconds:.1f} s', flush=True)
+    return {"facility": facility, "command": command, "result": result, "heard": heard or "",
+            "text": text, "score": round(score), "seconds": round(seconds, 2)}
+
+
+def report(rows, folder, args):
+    if not rows:
+        print("Nothing recorded.")
+        return
+    path = folder / f"result_{Path(args.model).name}_{args.device}.csv"
+    with open(path, "w", newline="", encoding="utf-8") as f:
+        writer = csv.DictWriter(f, fieldnames=list(rows[0]))
+        writer.writeheader()
+        writer.writerows(rows)
+
+    def count(result, part):
+        return sum(row["result"] == result for row in part)
+
+    print(f"\n=== {args.model} on {args.device} ===")
+    for facility in PHRASES:
+        part = [row for row in rows if row["facility"] == facility]
+        if part:
+            print(f"{facility:8} {count('OK', part)}/{len(part)} correct, "
+                  f"{count('SAY_AGAIN', part)} say again, {count('WRONG', part)} wrong command")
+    times = [row["seconds"] for row in rows]
+    print(f"Delay    median {statistics.median(times):.1f} s, longest {max(times):.1f} s")
+    for row in rows:
+        if row["result"] != "OK":
+            print(f'  {row["facility"]} {row["command"]}: heard "{row["text"]}" '
+                  f'-> {row["heard"] or "say again"}')
+    print(f"Saved in {path}")
+
+
+def run_test(args):
+    recognizer = Recognizer(args)
+    facilities = list(PHRASES) if args.test == "ALL" else [args.test]
+    todo = [(f, c, p[0]) for f in facilities for c, p in PHRASES[f].items()]
+    folder = Path("recordings") / time.strftime("%Y%m%d_%H%M%S")
+    folder.mkdir(parents=True)
+    print("Enter = start, Enter = stop, s = skip, q = finish and show the result")
+    rows = []
+    try:
+        for number, (facility, command, phrase) in enumerate(todo, 1):
+            print(f'\n{number}/{len(todo)}  Say: "{TEST_PREFIX[facility]} {phrase}"')
+            answer = input("     Enter/s/q: ").strip().lower()
+            if answer == "q":
+                break
+            if answer == "s":
+                continue
+            audio = record_until_enter(args.mic)
+            # The file name holds the expected command, --replay reads it from there.
+            save_wav(folder / f"{number:02}-{facility}-{command}.wav", audio)
+            rows.append(check_recording(recognizer, audio, facility, command))
+    except (KeyboardInterrupt, EOFError):
+        print()
+    report(rows, folder, args)
+
+
+def run_replay(args):
+    folder = Path(args.replay)
+    files = []
+    for path in sorted(folder.glob("*.wav")):
+        parts = path.stem.split("-")
+        if len(parts) == 3 and parts[2] in PHRASES.get(parts[1], {}):
+            files.append((path, parts[1], parts[2]))
+    if not files:
+        raise SystemExit(f"No test recordings in {folder}")
+    recognizer = Recognizer(args)
+    rows = []
+    for path, facility, command in files:
+        print(f"\n{path.name}")
+        rows.append(check_recording(recognizer, load_wav(path), facility, command))
+    report(rows, folder, args)
+
+
 def run_voice(sender, args):
     import numpy as np
     import sounddevice as sd
-    from faster_whisper import WhisperModel
     from pynput import keyboard
 
-    print(f"Loading {args.model} ...")
-    model = WhisperModel(args.model, device=args.device,
-                         compute_type="int8" if args.device == "cpu" else "float16")
-    hotwords = {f: ", ".join(p[0] for p in c.values()) for f, c in PHRASES.items()}
+    recognizer = Recognizer(args)
     jobs = queue.Queue()
     state = {"facility": None, "key": None, "chunks": []}
 
@@ -188,10 +324,7 @@ def run_voice(sender, args):
             audio = np.concatenate(chunks) if chunks else np.zeros(0, "float32")
             if len(audio) < 0.3 * SAMPLE_RATE:
                 continue
-            segments, _ = model.transcribe(audio, language="en", beam_size=5, vad_filter=True,
-                                           condition_on_previous_text=False,
-                                           hotwords=hotwords[facility])
-            text = " ".join(s.text.strip() for s in segments)
+            text, _ = recognizer.transcribe(audio, facility)
             if text:
                 sender.handle(text, facility)
             else:
@@ -200,14 +333,23 @@ def run_voice(sender, args):
 
 def main():
     ap = argparse.ArgumentParser(description="Voice control for DCS")
-    ap.add_argument("--player", required=True, help="your player name exactly as in DCS")
+    ap.add_argument("--player", help="your player name exactly as in DCS")
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--port", type=int, default=10310)
     ap.add_argument("--text", action="store_true", help="type instead of speaking")
     ap.add_argument("--model", default="small.en", help="tiny.en, base.en, small.en, ...")
     ap.add_argument("--device", default="cpu", choices=["cpu", "cuda"])
     ap.add_argument("--mic", type=int, help="microphone number, see: python -m sounddevice")
+    ap.add_argument("--test", nargs="?", const="ALL", type=str.upper,
+                    choices=["ALL", *PHRASES], help="measure the hit rate with your voice")
+    ap.add_argument("--replay", metavar="FOLDER", help="check the recordings of a test again")
     args = ap.parse_args()
+    if args.test:
+        return run_test(args)
+    if args.replay:
+        return run_replay(args)
+    if not args.player:
+        ap.error("--player is needed")
     sender = Sender(args.host, args.port, args.player)
     try:
         run_text(sender) if args.text else run_voice(sender, args)

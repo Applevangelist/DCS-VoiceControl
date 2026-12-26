@@ -25,6 +25,16 @@ Push-to-Talk -> Whisper (lokal) -> Befehl -> UDP -> MOOSE
 
 Der Name muss genau dem Spielernamen in DCS entsprechen. Skript und Mission laufen auf demselben PC.
 
+## Erkennung messen (ohne DCS)
+
+`python dcs_voice.py --test AWACS` (auch `ATC`, `CARRIER` oder ohne Angabe alle) zeigt die Sätze nacheinander an.
+Am Ende stehen Trefferquote, Verzögerung und alle Fehler da. Die Aufnahmen bleiben lokal in `recordings/`.
+
+Dieselben Aufnahmen mit einem anderen Modell prüfen:
+`python dcs_voice.py --replay recordings/<Ordner> --model medium.en`
+
+"Say again" ist harmlos, "wrong command" nicht: dort zuerst die Phrasen anpassen.
+
 ## Tasten
 
 F13 = AWACS, F14 = ATC, F15 = Carrier. HOTAS-Tasten darauf legen oder `PTT_KEYS` oben in `dcs_voice.py` ändern.
