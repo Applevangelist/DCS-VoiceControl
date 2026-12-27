@@ -67,6 +67,24 @@ def test_end_to_end():
     L.execute('ab.AwacsROE="v" ab.PlayerCapAssignment=true'); S.handle("hostile","AWACS"); S.handle("commit","AWACS"); L.execute("v:_Poll()")
     assert list(g.calls.values())[3:]==["AW_VID:GROUP:Hostile","AW_Commit:GROUP:nil"]
 
+def test_wrong_frequency():
+    L=LuaRuntime(); g=L.globals(); g.pyjson=lambda x: L.table_from(json.loads(x))
+    L.execute(STUB+src+"\nVOICECONTROL.E=log VOICECONTROL.I=function() end radio={modulation={AM=0,FM=1}}")
+    L.execute('''v=VOICECONTROL:New() atc=fac("ATC",2) atc.airbasename="Batumi" atc.alias="Batumi Tower" atc.frequency=261 atc.modulation=0
+      atc.stations={Ground={frequency=262,modulation=0}} sent={}
+      function atc:GetStationFrequency(s) local x=self.stations[s] or self return x.frequency,x.modulation end
+      atc._GetStation=function() return "Ground" end atc._GetCallsignName=function() return "Ghost" end
+      function atc:_GetContactText(f,a,b) return ", contact Batumi "..b.." on "..self:GetStationFrequency(b) end
+      function atc:TransmissionTower(t,f,d,s) sent[#sent+1]=s..": "..t end
+      v:AddFlightControl(atc) v.channels={} for _,c in ipairs(v:_GetChannels()) do v.channels[c.id]=c end''')
+    say=lambda ch,cmd: g.v._OnPacket(g.v,json.dumps({"player":"Tömas","channel":ch,"cmd":cmd}))
+    say("Batumi Ground","TAKEOFF"); say("Batumi","TAXI"); assert not list(g.calls.values())
+    assert list(g.sent.values())==["Ground: Ghost, Batumi Tower, contact Batumi Tower on 261.","Tower: Ghost, Batumi Tower, contact Batumi Ground on 262."]
+    for ch,cmd in (("Batumi","TAKEOFF"),("Batumi Ground","TAXI"),("Batumi Ground","ABORT_TAKEOFF"),("Batumi","ATIS")): say(ch,cmd)
+    assert len(list(g.calls.values()))==4 and len(list(g.sent.values()))==2 and not list(g.errs.values())
+    # All stations on one frequency: nothing to refuse.
+    L.execute("atc.stations={}"); say("Batumi","TAXI"); assert len(list(g.calls.values()))==5
+
 def test_prefix():
     for f,c in v.PHRASES.items():
         for cmd,ps in c.items():

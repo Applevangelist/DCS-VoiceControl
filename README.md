@@ -38,6 +38,8 @@ Die Frequenzen kommen aus den MOOSE-Objekten. Teilen sich zwei Stellen einen Kan
 
 - Gehört werden nur Spieler, nicht die TTS-Stimmen.
 - Hat FLIGHTCONTROL eigene Frequenzen für Ground, Approach oder Departure, wird auch dort zugehört.
+- Ein Ruf auf der falschen Frequenz wird nicht ausgeführt. Die gerufene Stelle nennt die richtige, z.B. "contact Batumi Tower on 261".
+  Abbrüche ("abort ...") und Abfragen wie ATIS gelten auf jeder Frequenz des Platzes.
 - FLIGHTCONTROL wiederholt gesprochene Rufe nicht mit der TTS-Stimme des Piloten. Bei Rufen über das F10-Menü spricht sie weiter.
 - Im Einzelspieler kennt SRS die Koalition unter Umständen nicht. Dann muss im SRS-Server "Coalition Audio Security" aus sein.
 - Sprüche mit "cleared" gelten als Readback und lösen nichts aus.

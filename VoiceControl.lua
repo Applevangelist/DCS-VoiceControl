@@ -18,7 +18,7 @@
 -- @extends Core.Base#BASE
 VOICECONTROL = {
   ClassName = "VOICECONTROL",
-  version   = "0.2.2",
+  version   = "0.2.3",
   verbose   = true,
 }
 
@@ -76,6 +76,23 @@ VOICECONTROL.Commands = {
     STATUS              = { "_DisplayPlayerStatus" },
     GRADES              = { "_DisplayPlayerGrades" },
   },
+}
+
+--- FLIGHTCONTROL station a command belongs to. Without entry it is the station that is in charge of the flight.
+-- @field Stations
+VOICECONTROL.Stations = {
+  STARTUP        = "Ground",
+  TAXI           = "Ground",
+  TAKEOFF        = "Tower",
+  INBOUND        = "Approach",
+  INBOUND_VISUAL = "Approach",
+}
+
+--- FLIGHTCONTROL commands accepted on every frequency: information, and what must never be refused.
+-- @field AnyStation
+VOICECONTROL.AnyStation = {
+  AIRBASE_INFO = true, ATIS = true, TRAFFIC = true, CONFIRM_LANDING = true, CANCEL_PARKING = true, ABORT_TAXI = true,
+  ABORT_TAKEOFF = true, ABORT_INBOUND = true, ABORT_HOLDING = true, ABORT_LANDING = true,
 }
 
 --- Create a new VOICECONTROL object.
@@ -174,23 +191,23 @@ end
 -- @return #table
 function VOICECONTROL:_GetChannels()
   local channels = {}
-  local function add(id, kind, facility, side, freqs, mods)
+  local function add(id, kind, facility, side, freqs, mods, station)
     if type(freqs) ~= "table" then freqs = { freqs } end
     for i, freq in ipairs(freqs) do
       local mod = type(mods) == "table" and (mods[i] or mods[1]) or mods
       channels[#channels + 1] = { id = i == 1 and id or id.."/"..i, kind = kind, side = side,
-        freq = freq, mod = mod or radio.modulation.AM, facility = facility }
+        freq = freq, mod = mod or radio.modulation.AM, facility = facility, station = station }
     end
   end
   for i, awacs in ipairs(self.facilities.AWACS) do
     add("AWACS"..i, "AWACS", awacs, awacs.coalition, awacs.MultiFrequency or awacs.Frequency, awacs.MultiModulation or awacs.Modulation)
   end
   for _, atc in ipairs(self.facilities.ATC) do
-    add(atc.airbasename, "ATC", atc, atc:GetCoalition(), atc.frequency, atc.modulation)
+    add(atc.airbasename, "ATC", atc, atc:GetCoalition(), atc.frequency, atc.modulation, "Tower")
     -- Ground, approach and departure can have their own frequencies (FLIGHTCONTROL 0.9.0 and later).
     for name, station in pairs(atc.stations or {}) do
       if station.frequency ~= atc.frequency then
-        add(atc.airbasename.." "..name, "ATC", atc, atc:GetCoalition(), station.frequency, station.modulation)
+        add(atc.airbasename.." "..name, "ATC", atc, atc:GetCoalition(), station.frequency, station.modulation, name)
       end
     end
   end
@@ -298,6 +315,27 @@ function VOICECONTROL:_IsAllowed(Check, Awacs)
   return true
 end
 
+--- [Internal] The answer comes on the frequency of the station in charge, so a call on another one would seem to be ignored.
+-- Tell the player on the frequency he used which station to contact.
+-- @return #boolean If true, the call was on the wrong frequency.
+function VOICECONTROL:_IsWrongStation(Command, Channel, Facility, GroupName)
+  -- Nothing to check without own station frequencies (also FLIGHTCONTROL before 0.9.0).
+  if VOICECONTROL.AnyStation[Command] or type(Facility.stations) ~= "table" or not next(Facility.stations) then return false end
+  local flight = _DATABASE:GetOpsGroup(GroupName)
+  if not flight then return false end
+  local station = VOICECONTROL.Stations[Command] or Facility:_GetStation(flight)
+  local freqs, mods = Facility:GetStationFrequency(station)
+  if type(freqs) ~= "table" then freqs = { freqs } end
+  for i, freq in ipairs(freqs) do
+    local mod = type(mods) == "table" and (mods[i] or mods[1]) or mods or radio.modulation.AM
+    if math.abs(freq - Channel.freq) < 0.001 and mod == Channel.mod then return false end
+  end
+  local contact = Facility:_GetContactText(flight, Channel.station, station)
+  if contact == "" then return false end
+  Facility:TransmissionTower(string.format("%s, %s%s.", Facility:_GetCallsignName(flight), Facility.alias, contact), flight, nil, Channel.station)
+  return true
+end
+
 --- [Internal] Call a FLIGHTCONTROL method. The player has just said the call himself, so the TTS pilot stays silent.
 -- Only for this call: AI flights and calls via the F10 menu keep their TTS voice.
 function VOICECONTROL:_CallWithoutPilotVoice(Method, Facility, GroupName)
@@ -377,6 +415,10 @@ function VOICECONTROL:_OnPacket(Data)
   if msg.facility == "AWACS" then
     method(facility, group, command[2] and AWACS.IFF[command[2]] or nil)
   elseif msg.facility == "ATC" then
+    if channel and self:_IsWrongStation(msg.cmd, channel, facility, group:GetName()) then
+      self:I(self.lid.."wrong frequency: "..channel.id)
+      return
+    end
     self:_CallWithoutPilotVoice(method, facility, group:GetName())
   else
     method(facility, unit:GetName())
