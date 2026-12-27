@@ -10,6 +10,7 @@
 """
 import argparse
 import csv
+import faulthandler
 import getpass
 import json
 import os
@@ -343,6 +344,8 @@ class SrsBridge:
         self.players = set()             # object ids and names from the mission
         self.jobs = queue.Queue()
         self.missing = set()
+        self.shown = None                # last printed channels and players
+        self.ignored = set()             # speakers already reported as unknown
         self.out = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.info = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.info.bind(("127.0.0.1", args.info_port))
@@ -352,6 +355,13 @@ class SrsBridge:
         channels = [{"id": c["id"], "kind": c["kind"], "side": c["side"],
                      "freq": round(c["freq"] * 1e6), "mod": c["mod"]}
                     for c in message.get("channels") or [] if c["kind"] in CHANNEL_PHRASES]
+        names = sorted(p for p in self.players if isinstance(p, str))
+        shown = ([(c["id"], c["freq"], c["mod"]) for c in channels], names)
+        if shown != self.shown:
+            self.shown = shown
+            text = ", ".join(f"{i} {f / 1e6:.3f} {'FM' if m == 1 else 'AM'}" for i, f, m in shown[0])
+            print(f"Mission: channels {text or 'none'} | players {', '.join(names) or 'none'}",
+                  flush=True)
         for side in {c["side"] for c in channels} - {0} - set(self.passwords) - self.missing:
             self.missing.add(side)
             print(f"No password for {'RED' if side == 1 else 'BLUE'}, its channels are not heard.")
@@ -384,7 +394,12 @@ class SrsBridge:
     def on_call(self, client, channel, speaker, frames):
         # Only players. This also keeps the bot from hearing the TTS answers of AWACS and tower.
         if speaker["unit_id"] in self.players or speaker["name"] in self.players:
+            print(f'[{channel["id"]}] {speaker["name"]}: call received', flush=True)
             self.jobs.put((time.monotonic(), channel, speaker, frames))
+        elif speaker["name"] not in self.ignored:
+            self.ignored.add(speaker["name"])
+            print(f'[{channel["id"]}] {speaker["name"]} is not a player in the mission, ignored',
+                  flush=True)
 
     def work(self, job):
         from srs_client import decode_opus
@@ -394,6 +409,7 @@ class SrsBridge:
             return
         audio = decode_opus(frames)
         if len(audio) < 0.4 * SAMPLE_RATE:
+            print(f'[{channel["id"]}] {speaker["name"]}: call too short', flush=True)
             return
         text, seconds = self.recognizer.transcribe(audio, channel["kind"])
         command = decide(text, channel["kind"])
@@ -487,6 +503,7 @@ def run_voice(sender, args):
 
 
 def main():
+    faulthandler.enable()  # a crash inside a library prints where it happened
     ap = argparse.ArgumentParser(description="Voice control for DCS")
     ap.add_argument("--player", help="your player name exactly as in DCS")
     ap.add_argument("--host", default="127.0.0.1")
@@ -508,6 +525,7 @@ def main():
         try:
             return run_srs(args)
         except KeyboardInterrupt:
+            print("Ended with Ctrl+C.")
             return None
     if args.test:
         return run_test(args)
