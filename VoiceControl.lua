@@ -18,7 +18,7 @@
 -- @extends Core.Base#BASE
 VOICECONTROL = {
   ClassName = "VOICECONTROL",
-  version   = "0.2.1",
+  version   = "0.2.2",
   verbose   = true,
 }
 
@@ -45,11 +45,13 @@ VOICECONTROL.Commands = {
     AIRBASE_INFO    = { "_PlayerInfoAirbase" },
     ATIS            = { "_PlayerInfoATIS" },
     TRAFFIC         = { "_PlayerInfoTraffic" },
+    STARTUP         = { "_PlayerRequestStartup" },
     TAXI            = { "_PlayerRequestTaxi" },
     ABORT_TAXI      = { "_PlayerAbortTaxi" },
     TAKEOFF         = { "_PlayerRequestTakeoff" },
     ABORT_TAKEOFF   = { "_PlayerAbortTakeoff" },
     INBOUND         = { "_PlayerRequestInbound" },
+    INBOUND_VISUAL  = { "_PlayerRequestVisual" },
     ABORT_INBOUND   = { "_PlayerAbortInbound" },
     VECTOR          = { "_PlayerVectorInbound" },
     HOLDING         = { "_PlayerHolding" },
@@ -185,6 +187,12 @@ function VOICECONTROL:_GetChannels()
   end
   for _, atc in ipairs(self.facilities.ATC) do
     add(atc.airbasename, "ATC", atc, atc:GetCoalition(), atc.frequency, atc.modulation)
+    -- Ground, approach and departure can have their own frequencies (FLIGHTCONTROL 0.9.0 and later).
+    for name, station in pairs(atc.stations or {}) do
+      if station.frequency ~= atc.frequency then
+        add(atc.airbasename.." "..name, "ATC", atc, atc:GetCoalition(), station.frequency, station.modulation)
+      end
+    end
   end
   for i, airboss in ipairs(self.facilities.CARRIER) do
     add("MARSHAL"..i, "MARSHAL", airboss, airboss:GetCoalition(), airboss.MarshalFreq, airboss.MarshalModu)
@@ -361,6 +369,11 @@ function VOICECONTROL:_OnPacket(Data)
 
   -- AWACS takes the GROUP, FLIGHTCONTROL the group name, AIRBOSS the unit name.
   local method = facility[command[1]]
+  if not method then
+    -- Older MOOSE version.
+    MESSAGE:New(msg.cmd.." is not available.", 5, "Voice"):ToGroup(group)
+    return
+  end
   if msg.facility == "AWACS" then
     method(facility, group, command[2] and AWACS.IFF[command[2]] or nil)
   elseif msg.facility == "ATC" then
