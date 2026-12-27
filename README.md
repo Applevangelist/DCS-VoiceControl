@@ -45,6 +45,18 @@ Die Frequenzen kommen aus den MOOSE-Objekten. Teilen sich zwei Stellen einen Kan
 
 In einer leeren Mission zum Ausprobieren: `TestAwacs.lua` statt der eigenen `voice`-Zeilen laden (251.000 MHz AM, Blau).
 
+## Dauerbetrieb auf dem Server
+
+1. `server.example.ini` nach `server.ini` kopieren und die SRS-Passwörter eintragen. Sie stehen dort im Klartext, die Datei bleibt lokal.
+2. `start_server.bat` starten. Endet der Bot, startet er nach 5 bis 60 Sekunden neu. Beenden mit Strg+C.
+3. Logs liegen in `logs/`, pro Tag eine Datei. Sie enthalten Spielernamen und erkannten Text und werden nach `log_days` Tagen gelöscht.
+
+Automatisch bei der Anmeldung starten (Pfad anpassen, ohne Leerzeichen, einmalig ausführen):
+
+```
+schtasks /create /tn "DCS VoiceControl" /sc onlogon /tr "C:\DCS-VoiceControl\start_server.bat"
+```
+
 ## Erkennung messen (ohne DCS)
 
 `python dcs_voice.py --test AWACS` (auch `ATC`, `CARRIER` oder ohne Angabe alle) zeigt die Sätze nacheinander an.
