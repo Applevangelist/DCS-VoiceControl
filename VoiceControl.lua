@@ -18,7 +18,7 @@
 -- @extends Core.Base#BASE
 VOICECONTROL = {
   ClassName = "VOICECONTROL",
-  version   = "0.2.0",
+  version   = "0.2.1",
   verbose   = true,
 }
 
@@ -290,6 +290,18 @@ function VOICECONTROL:_IsAllowed(Check, Awacs)
   return true
 end
 
+--- [Internal] Call a FLIGHTCONTROL method. The player has just said the call himself, so the TTS pilot stays silent.
+-- Only for this call: AI flights and calls via the F10 menu keep their TTS voice.
+function VOICECONTROL:_CallWithoutPilotVoice(Method, Facility, GroupName)
+  local flight = _DATABASE:GetOpsGroup(GroupName)
+  local playerdata = flight and flight._GetPlayerData and flight:_GetPlayerData()
+  local myvoice = playerdata and playerdata.myvoice
+  if playerdata then playerdata.myvoice = false end
+  local ok, err = pcall(Method, Facility, GroupName)
+  if playerdata then playerdata.myvoice = myvoice end
+  if not ok then error(err, 0) end
+end
+
 --- [Internal] Handle one packet.
 function VOICECONTROL:_OnPacket(Data)
   local ok, msg = pcall(net.json2lua, Data)
@@ -352,7 +364,7 @@ function VOICECONTROL:_OnPacket(Data)
   if msg.facility == "AWACS" then
     method(facility, group, command[2] and AWACS.IFF[command[2]] or nil)
   elseif msg.facility == "ATC" then
-    method(facility, group:GetName())
+    self:_CallWithoutPilotVoice(method, facility, group:GetName())
   else
     method(facility, unit:GetName())
   end
