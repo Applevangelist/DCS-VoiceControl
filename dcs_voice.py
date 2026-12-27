@@ -4,17 +4,21 @@
 
     python dcs_voice.py --player "YourName" --text     type commands, no microphone
     python dcs_voice.py --player "YourName"            microphone and push-to-talk
+    python dcs_voice.py --srs 127.0.0.1:5002           listen on SRS, for all players
     python dcs_voice.py --test AWACS                   speak all commands, get a hit rate (no DCS)
     python dcs_voice.py --replay recordings/<folder>   same recordings, e.g. with another --model
 """
 import argparse
 import csv
+import getpass
 import json
+import os
 import queue
 import re
 import socket
 import statistics
 import sys
+import threading
 import time
 import wave
 from pathlib import Path
@@ -85,6 +89,25 @@ PHRASES = {
     },
 }
 
+# On SRS the frequency tells who is called. Marshal and LSO are two channels of one carrier.
+CHANNEL_PHRASES = {
+    "AWACS": PHRASES["AWACS"],
+    "ATC": PHRASES["ATC"],
+    "MARSHAL": {**{c: p for c, p in PHRASES["CARRIER"].items() if c != "LSO_RADIO_CHECK"},
+                "MARSHAL_RADIO_CHECK": ["radio check", "marshal radio check"]},
+    "LSO": {"LSO_RADIO_CHECK": ["radio check", "paddles radio check"],
+            "STATUS": PHRASES["CARRIER"]["STATUS"],
+            "GRADES": PHRASES["CARRIER"]["GRADES"]},
+}
+VOCABULARY = {**PHRASES, **CHANNEL_PHRASES}
+
+# A readback, not a request: "cleared for takeoff" must not request takeoff again.
+READBACK = {"cleared"}
+# With these words an unknown call gets no "say again".
+ACKNOWLEDGE = {"roger", "copy", "copies", "wilco", "thanks", "thank"}
+CHATTY = {"LSO"}       # never "say again" here: ball calls are no commands
+MAX_WAIT = 10          # seconds; older calls are dropped if recognition falls behind
+
 # Said before each command in the test, as on the radio.
 TEST_PREFIX = {"AWACS": "Darkstar, Enfield one one,",
                "ATC": "Batumi Tower, Enfield one one,",
@@ -100,7 +123,7 @@ def normalize(text):
 def find(words, facility):
     """All commands that are similar enough, best first: (rank, score, command, start, end)."""
     hits = []
-    for command, phrases in PHRASES[facility].items():
+    for command, phrases in VOCABULARY[facility].items():
         options = []
         for phrase in phrases:
             n = len(phrase.split())
@@ -163,9 +186,9 @@ class Recognizer:
         from faster_whisper import WhisperModel
 
         print(f"Loading {args.model} ({args.device}) ...", flush=True)
-        self.model = WhisperModel(args.model, device=args.device,
+        self.model = WhisperModel(args.model, device=args.device, cpu_threads=args.threads,
                                   compute_type="int8" if args.device == "cpu" else "float16")
-        self.hotwords = {f: ", ".join(p[0] for p in c.values()) for f, c in PHRASES.items()}
+        self.hotwords = {f: ", ".join(p[0] for p in c.values()) for f, c in VOCABULARY.items()}
         # The first run is slow. Do it now, not on the first radio call.
         list(self.model.transcribe(np.zeros(SAMPLE_RATE, "float32"), language="en")[0])
 
@@ -285,6 +308,138 @@ def run_replay(args):
     report(rows, folder, args)
 
 
+def lower_priority():
+    """Let DCS win when both want the CPU."""
+    if os.name != "nt":
+        os.nice(5)
+        return
+    import ctypes
+    from ctypes import wintypes
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.GetCurrentProcess.restype = wintypes.HANDLE
+    kernel32.SetPriorityClass.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+    kernel32.SetPriorityClass(kernel32.GetCurrentProcess(), 0x4000)  # BELOW_NORMAL
+
+
+def decide(text, kind):
+    """Command to send for a radio call, or None to stay silent."""
+    words = set(normalize(text).split())
+    if not words or words & READBACK:
+        return None
+    command, _ = parse(text, kind)
+    if command:
+        return command
+    return None if words & ACKNOWLEDGE or kind in CHATTY else "SAY_AGAIN"
+
+
+class SrsBridge:
+    """SRS voice in, commands for VoiceControl.lua out. The mission tells us channels and players."""
+
+    def __init__(self, args, passwords, recognizer):
+        self.args = args
+        self.passwords = passwords       # {side: password}
+        self.recognizer = recognizer
+        self.clients = {side: [] for side in passwords}
+        self.players = set()             # object ids and names from the mission
+        self.jobs = queue.Queue()
+        self.missing = set()
+        self.out = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.info = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.info.bind(("127.0.0.1", args.info_port))
+
+    def on_mission(self, message):
+        self.players = set(message.get("players") or [])
+        channels = [{"id": c["id"], "kind": c["kind"], "side": c["side"],
+                     "freq": round(c["freq"] * 1e6), "mod": c["mod"]}
+                    for c in message.get("channels") or [] if c["kind"] in CHANNEL_PHRASES]
+        for side in {c["side"] for c in channels} - {0} - set(self.passwords) - self.missing:
+            self.missing.add(side)
+            print(f"No password for {'RED' if side == 1 else 'BLUE'}, its channels are not heard.")
+        for side, clients in self.clients.items():
+            mine = [c for c in channels if c["side"] in (0, side)]
+            parts = [mine[i:i + 11] for i in range(0, len(mine), 11)]
+            while len(clients) < len(parts):
+                from srs_client import SRSClient
+                host, port = self.args.srs
+                client = SRSClient(host, port, side, self.passwords[side], self.on_call)
+                clients.append(client)
+                client.set_channels(parts[len(clients) - 1])
+                client.start()
+            for i, client in enumerate(clients):
+                part = parts[i] if i < len(parts) else []
+                if part != client.channels:
+                    client.set_channels(part)
+
+    def listen_mission(self):
+        while True:
+            try:
+                message = json.loads(self.info.recv(65535))
+                if message.get("type") == "channels":
+                    self.on_mission(message)
+            except (ValueError, KeyError, TypeError, AttributeError) as error:
+                print(f"Bad message from the mission: {error!r}")
+            except ConnectionResetError:
+                continue
+
+    def on_call(self, client, channel, speaker, frames):
+        # Only players. This also keeps the bot from hearing the TTS answers of AWACS and tower.
+        if speaker["unit_id"] in self.players or speaker["name"] in self.players:
+            self.jobs.put((time.monotonic(), channel, speaker, frames))
+
+    def work(self, job):
+        from srs_client import decode_opus
+        received, channel, speaker, frames = job
+        if time.monotonic() - received > MAX_WAIT:
+            print(f'{speaker["name"]}: call dropped, recognition is too slow')
+            return
+        audio = decode_opus(frames)
+        if len(audio) < 0.4 * SAMPLE_RATE:
+            return
+        text, seconds = self.recognizer.transcribe(audio, channel["kind"])
+        command = decide(text, channel["kind"])
+        print(f'[{channel["id"]}] {speaker["name"]}: "{text}" -> {command or "-"} '
+              f"({seconds:.1f} s)", flush=True)
+        if command:
+            packet = {"unitid": speaker["unit_id"], "player": speaker["name"],
+                      "channel": channel["id"], "cmd": command}
+            self.out.sendto(json.dumps(packet).encode("utf-8"), (self.args.host, self.args.port))
+
+    def run(self):
+        threading.Thread(target=self.listen_mission, daemon=True).start()
+        print("Waiting for the mission ... Ctrl+C ends.", flush=True)
+        while True:
+            try:
+                job = self.jobs.get(timeout=0.5)  # timeout keeps Ctrl+C working
+            except queue.Empty:
+                continue
+            try:
+                self.work(job)
+            except Exception as error:  # one bad call must not end the bot
+                print(f"Error in a call: {error!r}", flush=True)
+
+
+def run_srs(args):
+    passwords = {side: os.environ[name] for side, name in
+                 ((2, "SRS_BLUE_PASSWORD"), (1, "SRS_RED_PASSWORD")) if os.environ.get(name)}
+    if not passwords:
+        for side, name in ((2, "BLUE"), (1, "RED")):
+            password = getpass.getpass(f"SRS External AWACS password {name} (Enter = none): ")
+            if password:
+                passwords[side] = password
+    if not passwords:
+        raise SystemExit("No password, nothing to do.")
+    lower_priority()
+    SrsBridge(args, passwords, Recognizer(args)).run()
+
+
+def server_address(text):
+    host, _, port = text.rpartition(":")
+    try:
+        return (host, int(port)) if host else (text, 5002)
+    except ValueError:
+        raise argparse.ArgumentTypeError("use host:port") from None
+
+
 def run_voice(sender, args):
     import numpy as np
     import sounddevice as sd
@@ -343,7 +498,17 @@ def main():
     ap.add_argument("--test", nargs="?", const="ALL", type=str.upper,
                     choices=["ALL", *PHRASES], help="measure the hit rate with your voice")
     ap.add_argument("--replay", metavar="FOLDER", help="check the recordings of a test again")
+    ap.add_argument("--srs", metavar="HOST:PORT", type=server_address,
+                    help="listen on this SRS server instead of the microphone")
+    ap.add_argument("--info-port", type=int, default=10311,
+                    help="port on which the mission reports its channels")
+    ap.add_argument("--threads", type=int, default=4, help="CPU cores for the recognition")
     args = ap.parse_args()
+    if args.srs:
+        try:
+            return run_srs(args)
+        except KeyboardInterrupt:
+            return None
     if args.test:
         return run_test(args)
     if args.replay:

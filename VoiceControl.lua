@@ -2,7 +2,7 @@
 --
 -- Receives recognised voice commands as JSON over UDP from dcs_voice.py and calls the same
 -- functions that the F10 menus call. Received text is never executed: only commands listed
--- in VOICECONTROL.Commands are accepted.
+-- in VOICECONTROL.Commands are accepted. For SRS it reports frequencies and players to the script.
 --
 -- Needs `require` and `package` de-sanitized in MissionScripting.lua. Load after Moose.lua.
 --
@@ -18,7 +18,7 @@
 -- @extends Core.Base#BASE
 VOICECONTROL = {
   ClassName = "VOICECONTROL",
-  version   = "0.1.0",
+  version   = "0.2.0",
   verbose   = true,
 }
 
@@ -86,6 +86,7 @@ function VOICECONTROL:New(Port, Host)
   self.port = Port or 10310
   self.host = Host or "127.0.0.1"
   self.lid  = string.format("VOICECONTROL %d | ", self.port)
+  self.infoport = 10311
   self.facilities = { AWACS = {}, ATC = {}, CARRIER = {} }
   return self
 end
@@ -129,8 +130,13 @@ function VOICECONTROL:Start()
     return self
   end
   self.udp = udp
+  -- Own socket for sending: if nobody listens, Windows reports that on the socket that sent.
+  self.info = require("socket").udp()
+  self.info:settimeout(0)
   self.timer = TIMER:New(self._Poll, self)
   self.timer:Start(1, 0.2)
+  self.infotimer = TIMER:New(self._SendInfo, self)
+  self.infotimer:Start(2, 5)
   -- Free the port when the mission ends, else a restart cannot bind it.
   self:HandleEvent(EVENTS.MissionEnd, self._OnMissionEnd)
   self:I(self.lid.."listening on "..self.host..", version "..self.version)
@@ -142,7 +148,9 @@ end
 -- @return #VOICECONTROL self
 function VOICECONTROL:Stop()
   if self.timer then self.timer:Stop() self.timer = nil end
+  if self.infotimer then self.infotimer:Stop() self.infotimer = nil end
   if self.udp then self.udp:close() self.udp = nil end
+  if self.info then self.info:close() self.info = nil end
   return self
 end
 
@@ -160,9 +168,88 @@ function VOICECONTROL:_Poll()
   end
 end
 
+--- [Internal] All radio channels: id, kind, side, freq (MHz), mod, facility.
+-- @return #table
+function VOICECONTROL:_GetChannels()
+  local channels = {}
+  local function add(id, kind, facility, side, freqs, mods)
+    if type(freqs) ~= "table" then freqs = { freqs } end
+    for i, freq in ipairs(freqs) do
+      local mod = type(mods) == "table" and (mods[i] or mods[1]) or mods
+      channels[#channels + 1] = { id = i == 1 and id or id.."/"..i, kind = kind, side = side,
+        freq = freq, mod = mod or radio.modulation.AM, facility = facility }
+    end
+  end
+  for i, awacs in ipairs(self.facilities.AWACS) do
+    add("AWACS"..i, "AWACS", awacs, awacs.coalition, awacs.MultiFrequency or awacs.Frequency, awacs.MultiModulation or awacs.Modulation)
+  end
+  for _, atc in ipairs(self.facilities.ATC) do
+    add(atc.airbasename, "ATC", atc, atc:GetCoalition(), atc.frequency, atc.modulation)
+  end
+  for i, airboss in ipairs(self.facilities.CARRIER) do
+    add("MARSHAL"..i, "MARSHAL", airboss, airboss:GetCoalition(), airboss.MarshalFreq, airboss.MarshalModu)
+    add("LSO"..i, "LSO", airboss, airboss:GetCoalition(), airboss.LSOFreq, airboss.LSOModu)
+  end
+  return channels
+end
+
+--- [Internal] Warn once about each pair of channels that cannot be told apart.
+function VOICECONTROL:_CheckChannels(Channels)
+  self.warned = self.warned or {}
+  for i = 1, #Channels do
+    for j = i + 1, #Channels do
+      local a, b = Channels[i], Channels[j]
+      local sameside = a.side == b.side or a.side == 0 or b.side == 0
+      local pair = a.id.." and "..b.id
+      if sameside and a.mod == b.mod and math.abs(a.freq - b.freq) < 0.001 and not self.warned[pair] then
+        self.warned[pair] = true
+        self:E(self.lid..string.format("WARNING: %s share %.3f MHz, calls go to %s", pair, a.freq, a.id))
+      end
+    end
+  end
+end
+
+--- [Internal] Tell the script which channels and players exist. Repeated, so start order does not matter.
+function VOICECONTROL:_SendInfo()
+  if not self.info then return end
+  local ok, err = pcall(function()
+    local channels = self:_GetChannels()
+    self:_CheckChannels(channels)
+    self.channels = {}
+    local message = { type = "channels", channels = {}, players = {} }
+    for _, c in ipairs(channels) do
+      self.channels[c.id] = c
+      table.insert(message.channels, { id = c.id, kind = c.kind, side = c.side, freq = c.freq, mod = c.mod })
+    end
+    for _, side in ipairs({ coalition.side.BLUE, coalition.side.RED, coalition.side.NEUTRAL }) do
+      for _, dcsunit in pairs(coalition.getPlayers(side) or {}) do
+        table.insert(message.players, dcsunit:getPlayerName())
+        table.insert(message.players, self:_ObjectID(dcsunit))
+      end
+    end
+    self.info:sendto(net.lua2json(message), "127.0.0.1", self.infoport)
+  end)
+  if not ok then self:E(self.lid.."error: "..tostring(err)) end
+end
+
+--- [Internal] SRS uses the runtime object ID of the unit, not the mission unit ID.
+function VOICECONTROL:_ObjectID(DcsUnit)
+  local ok, id = pcall(DcsUnit.getObjectID, DcsUnit)
+  return ok and tonumber(id) or nil
+end
+
 --- [Internal] Find the living unit of a player.
 -- @return Wrapper.Unit#UNIT
-function VOICECONTROL:_FindPlayerUnit(PlayerName)
+function VOICECONTROL:_FindPlayerUnit(PlayerName, ObjectID)
+  if ObjectID and ObjectID ~= 0 then
+    for _, side in ipairs({ coalition.side.BLUE, coalition.side.RED, coalition.side.NEUTRAL }) do
+      for _, dcsunit in pairs(coalition.getPlayers(side) or {}) do
+        if self:_ObjectID(dcsunit) == ObjectID then
+          return UNIT:FindByName(dcsunit:getName())
+        end
+      end
+    end
+  end
   for _, side in ipairs({ coalition.side.BLUE, coalition.side.RED, coalition.side.NEUTRAL }) do
     for _, dcsunit in pairs(coalition.getPlayers(side) or {}) do
       if dcsunit:getPlayerName() == PlayerName then
@@ -210,7 +297,7 @@ function VOICECONTROL:_OnPacket(Data)
     self:E(self.lid.."bad packet")
     return
   end
-  local unit = self:_FindPlayerUnit(msg.player)
+  local unit = self:_FindPlayerUnit(msg.player, tonumber(msg.unitid))
   if not unit then
     self:E(self.lid.."player not in a unit: "..msg.player)
     return
@@ -222,6 +309,16 @@ function VOICECONTROL:_OnPacket(Data)
     return
   end
 
+  -- From SRS: the frequency already names the exact facility.
+  local channel = msg.channel and self.channels and self.channels[msg.channel]
+  if msg.channel then
+    if not channel then
+      self:E(self.lid.."unknown channel")
+      return
+    end
+    msg.facility = (channel.kind == "MARSHAL" or channel.kind == "LSO") and "CARRIER" or channel.kind
+  end
+
   local commands = VOICECONTROL.Commands[msg.facility]
   local command  = commands and commands[msg.cmd]
   if not command then
@@ -229,7 +326,13 @@ function VOICECONTROL:_OnPacket(Data)
     return
   end
 
-  local facility = self:_FindFacility(msg.facility, unit, group)
+  local facility
+  if channel then
+    local side = channel.side
+    facility = (side == unit:GetCoalition() or side == coalition.side.NEUTRAL) and channel.facility or nil
+  else
+    facility = self:_FindFacility(msg.facility, unit, group)
+  end
   if not facility then
     MESSAGE:New("No "..msg.facility.." available.", 5, "Voice"):ToGroup(group)
     return
@@ -240,7 +343,7 @@ function VOICECONTROL:_OnPacket(Data)
   end
 
   if self.verbose then
-    MESSAGE:New(msg.facility..": "..msg.cmd, 5, "Voice"):ToGroup(group)
+    MESSAGE:New((channel and channel.id or msg.facility)..": "..msg.cmd, 5, "Voice"):ToGroup(group)
   end
   self:I(self.lid..msg.player.." -> "..msg.facility.." "..msg.cmd)
 

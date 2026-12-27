@@ -1,6 +1,6 @@
-# DCS-Sprachsteuerung, Prototyp 0.1
+# DCS-Sprachsteuerung, Prototyp 0.2
 
-Push-to-Talk -> Whisper (lokal) -> Befehl -> UDP -> MOOSE
+SRS oder Mikrofon -> Whisper (lokal) -> Befehl -> UDP -> MOOSE
 
 ## Einrichtung
 
@@ -24,6 +24,22 @@ Push-to-Talk -> Whisper (lokal) -> Befehl -> UDP -> MOOSE
 2. Mit Mikrofon: `python dcs_voice.py --player "Name"`. Der erste Start lädt das Whisper-Modell herunter.
 
 Der Name muss genau dem Spielernamen in DCS entsprechen. Skript und Mission laufen auf demselben PC.
+
+## Über SRS (für alle Spieler)
+
+1. Im SRS-Server den External AWACS Mode einschalten und Passwörter für Blau und Rot setzen.
+2. Mission mit `VoiceControl.lua` starten. Sie meldet dem Skript alle 5 Sekunden Kanäle und Spieler.
+3. Auf demselben PC wie DCS: `python dcs_voice.py --srs 127.0.0.1:5002`
+   Das Skript fragt nach den Passwörtern. Ohne Nachfrage: Umgebungsvariablen `SRS_BLUE_PASSWORD` und `SRS_RED_PASSWORD`.
+   Passwörter nie ins Repo schreiben.
+
+Die Spieler funken normal über SRS. Frequenz und Modulation bestimmen, wer gerufen wird (AWACS, Tower, Marshal, LSO).
+Die Frequenzen kommen aus den MOOSE-Objekten. Teilen sich zwei Stellen einen Kanal, steht eine Warnung in `dcs.log`.
+
+- Gehört werden nur Spieler, nicht die TTS-Stimmen.
+- Sprüche mit "cleared" gelten als Readback und lösen nichts aus.
+- Auf der LSO-Frequenz gibt es kein "Say again?".
+- `--threads 4` begrenzt die Kerne, die Priorität liegt unter der von DCS.
 
 ## Erkennung messen (ohne DCS)
 

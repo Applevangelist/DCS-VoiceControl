@@ -1,0 +1,259 @@
+"""Minimal listen-only client for DCS-SimpleRadioStandalone (SRS).
+
+Written from PROTOCOL.md in the SRS repository. Contains no SRS code.
+"""
+import json
+import secrets
+import socket
+import string
+import struct
+import threading
+import time
+
+AM, FM, DISABLED = 0, 1, 3
+MSG_UPDATE, MSG_PING, MSG_SYNC, MSG_RADIO_UPDATE = 0, 1, 2, 3
+MSG_CLIENT_DISCONNECT, MSG_VERSION_MISMATCH, MSG_EAM_PASSWORD = 5, 6, 7
+
+VERSION = "2.1.0.2"
+RADIOS = 11            # the server expects exactly this many
+GUID_LENGTH = 22
+TRAILER = 57           # unit id 4, packet number 8, hops 1, two GUIDs
+PING_SECONDS = 10
+DEAD_SECONDS = 42      # without any UDP from the server
+GAP_SECONDS = 0.4      # silence that ends a transmission
+MAX_SECONDS = 15       # longer calls are cut
+FRAME_SECONDS = 0.04
+
+
+def new_guid():
+    alphabet = string.ascii_letters + string.digits
+    return "".join(secrets.choice(alphabet) for _ in range(GUID_LENGTH))
+
+
+def parse_voice(data):
+    """Return a dict, or None if this is not a valid voice packet."""
+    if len(data) < 73:
+        return None
+    _, audio_length, freq_length = struct.unpack_from("<HHH", data)
+    if freq_length < 10 or freq_length % 10 or len(data) != 6 + audio_length + freq_length + TRAILER:
+        return None
+    pos = 6 + audio_length
+    radios = [struct.unpack_from("<dBB", data, p) for p in range(pos, pos + freq_length, 10)]
+    unit_id, number, hops = struct.unpack_from("<IQB", data, pos + freq_length)
+    origin = data[-2 * GUID_LENGTH:-GUID_LENGTH].decode("ascii", "replace")
+    return {"audio": data[6:pos], "radios": radios, "unit_id": unit_id,
+            "number": number, "hops": hops, "origin": origin}
+
+
+def decode_opus(frames):
+    """Decode raw Opus packets to 16 kHz mono float32. Uses PyAV (comes with faster-whisper)."""
+    import av
+    import numpy as np
+    codec = av.CodecContext.create("opus", "r")
+    codec.sample_rate = 48000
+    codec.layout = "mono"
+    resampler = av.AudioResampler(format="fltp", layout="mono", rate=16000)
+    out = []
+    for frame in frames:
+        try:
+            decoded = codec.decode(av.Packet(frame))
+        except av.FFmpegError:
+            continue  # one broken frame must not lose the whole call
+        for part in decoded:
+            out += [r.to_ndarray()[0] for r in resampler.resample(part)]
+    out += [r.to_ndarray()[0] for r in resampler.resample(None)] if out else []
+    return np.concatenate(out).astype("float32") if out else np.zeros(0, "float32")
+
+
+class SRSClient:
+    """One connection for one coalition and up to 11 channels.
+
+    channels: list of dicts with id, freq (Hz), mod.
+    on_call(client, channel, speaker, frames) runs in the receiver thread. speaker has name, unit_id.
+    """
+
+    def __init__(self, host, port, side, password, on_call, name="VOICECONTROL"):
+        self.address = (host, port)
+        self.side = side
+        self.password = password
+        self.on_call = on_call
+        self.name = name
+        self.guid = new_guid()
+        self.channels = []
+        self.peers = {}        # GUID -> {name, side, unit_id}
+        self.calls = {}        # (GUID, channel id) -> call in progress
+        self.tcp = self.udp = None
+        self.last_udp = 0
+        self.stopped = threading.Event()
+        self.send_lock = threading.Lock()
+
+    # --- control connection -------------------------------------------------
+    def _info(self):
+        def radio(freq=1.0, mod=DISABLED):
+            return {"freq": float(freq), "modulation": mod, "enc": False, "encKey": 0,
+                    "secFreq": 1.0, "retransmit": False}
+        radios = [radio(c["freq"], c["mod"]) for c in self.channels[:RADIOS]]
+        radios += [radio() for _ in range(RADIOS - len(radios))]
+        return {"ClientGuid": self.guid, "Name": self.name, "Seat": 0, "Coalition": self.side,
+                "AllowRecord": False, "LatLngPosition": {"lat": 0.0, "lng": 0.0, "alt": 0.0},
+                "RadioInfo": {"radios": radios, "unit": "External AWACS", "unitId": 100000002,
+                              "ambient": {"vol": 1.0, "abType": ""},
+                              "iff": {"control": 2, "status": 0, "mode1": -1, "mode2": -1,
+                                      "mode3": -1, "mode4": False, "mic": -1}}}
+
+    def _send(self, kind, **extra):
+        line = json.dumps({"Version": VERSION, "MsgType": kind, "Client": self._info(), **extra})
+        with self.send_lock:
+            self.tcp.sendall(line.encode("utf-8") + b"\n")
+
+    def set_channels(self, channels):
+        if channels == self.channels:
+            return
+        self.channels = channels
+        if self.tcp:
+            try:
+                self._send(MSG_RADIO_UPDATE)
+            except OSError:
+                pass  # the reader notices the lost connection and reconnects
+
+    def _remember(self, info):
+        guid = info.get("ClientGuid")
+        if not guid or guid == self.guid:
+            return
+        peer = self.peers.setdefault(guid, {"name": "", "side": 0, "unit_id": 0})
+        peer["name"] = info.get("Name") or peer["name"]
+        peer["side"] = info.get("Coalition", 0)
+        radio = info.get("RadioInfo")  # missing in partial updates
+        if radio:
+            peer["unit_id"] = radio.get("unitId", 0)
+
+    def _on_message(self, message):
+        kind = message.get("MsgType")
+        client = message.get("Client") or {}
+        if kind == MSG_SYNC:
+            for info in message.get("Clients") or []:
+                self._remember(info)
+        elif kind in (MSG_UPDATE, MSG_RADIO_UPDATE):
+            self._remember(client)
+        elif kind == MSG_CLIENT_DISCONNECT:
+            self.peers.pop(client.get("ClientGuid"), None)
+        elif kind == MSG_VERSION_MISMATCH:
+            print("SRS: the server refuses our protocol version", flush=True)
+        elif kind == MSG_EAM_PASSWORD:
+            side = "BLUE" if self.side == 2 else "RED"
+            if client.get("Coalition") == self.side:
+                print(f"SRS: signed in as {side}", flush=True)
+                self._send(MSG_RADIO_UPDATE)
+            else:
+                print(f"SRS: {side} refused. Wrong password, or External AWACS Mode is off.",
+                      flush=True)
+
+    def _read_tcp(self, tcp):
+        try:
+            with tcp.makefile("rb") as lines:
+                for line in lines:
+                    try:
+                        self._on_message(json.loads(line))
+                    except (ValueError, AttributeError, TypeError):
+                        continue
+        except OSError:
+            pass
+
+    # --- voice --------------------------------------------------------------
+    def _channel_for(self, packet):
+        for freq, mod, encryption in packet["radios"]:
+            for channel in self.channels:
+                if abs(channel["freq"] - freq) < 500 and channel["mod"] == mod and not encryption:
+                    return channel
+        return None
+
+    def _on_voice(self, data, now):
+        packet = parse_voice(data)
+        if not packet or not packet["audio"]:
+            return
+        peer = self.peers.get(packet["origin"])
+        if not peer or peer["side"] != self.side:
+            return
+        channel = self._channel_for(packet)
+        if not channel:
+            return
+        call = self.calls.setdefault((packet["origin"], channel["id"]),
+                                     {"channel": channel, "peer": peer, "frames": {}, "last": now})
+        call["last"] = now
+        # By number: sorts late packets and drops copies that came over a relay.
+        if len(call["frames"]) < MAX_SECONDS / FRAME_SECONDS:
+            call["frames"].setdefault(packet["number"], packet["audio"])
+
+    def _finish_calls(self, now):
+        for key in [k for k, c in self.calls.items() if now - c["last"] > GAP_SECONDS]:
+            call = self.calls.pop(key)
+            frames = [call["frames"][n] for n in sorted(call["frames"])]
+            self.on_call(self, call["channel"], dict(call["peer"]), frames)
+
+    # --- life cycle ---------------------------------------------------------
+    def _session(self):
+        self.peers.clear()
+        self.calls.clear()
+        reader = None
+        try:
+            self.tcp = socket.create_connection(self.address, timeout=10)
+            self.tcp.settimeout(None)
+            self.udp = socket.socket(self.tcp.family, socket.SOCK_DGRAM)
+            self.udp.connect(self.tcp.getpeername())
+            self.udp.settimeout(0.1)
+            reader = threading.Thread(target=self._read_tcp, args=(self.tcp,), daemon=True)
+            reader.start()
+            self._send(MSG_SYNC)
+            self._send(MSG_EAM_PASSWORD, ExternalAWACSModePassword=self.password)
+            self.last_udp, next_ping = time.monotonic(), 0
+            while not self.stopped.is_set() and reader.is_alive():
+                now = time.monotonic()
+                if now >= next_ping:
+                    # The server sends no voice before it knows our UDP address from a ping.
+                    self.udp.send(self.guid.encode("ascii"))
+                    if next_ping:
+                        self._send(MSG_PING)
+                    next_ping = now + (PING_SECONDS if next_ping else 1)
+                if now - self.last_udp > DEAD_SECONDS:
+                    raise OSError("no UDP answer")
+                try:
+                    data = self.udp.recv(2048)
+                    self.last_udp = now = time.monotonic()
+                    if len(data) != GUID_LENGTH:
+                        self._on_voice(data, now)
+                except (TimeoutError, ConnectionResetError, ConnectionRefusedError):
+                    now = time.monotonic()
+                self._finish_calls(now)
+        finally:
+            tcp, udp, self.tcp, self.udp = self.tcp, self.udp, None, None
+            for sock in (tcp, udp):
+                if sock:
+                    try:
+                        sock.shutdown(socket.SHUT_RDWR)
+                    except OSError:
+                        pass
+                    sock.close()
+            if reader:
+                reader.join(2)
+
+    def run(self):
+        wait = 1
+        while not self.stopped.is_set():
+            started = time.monotonic()
+            try:
+                self._session()
+                reason = "connection closed"
+            except OSError as error:
+                reason = str(error)
+            if self.stopped.is_set():
+                return
+            wait = 1 if time.monotonic() - started > 60 else min(wait * 2, 30)
+            print(f"SRS: {reason}. Next try in {wait} s.", flush=True)
+            self.stopped.wait(wait)
+
+    def start(self):
+        threading.Thread(target=self.run, daemon=True).start()
+        return self
+
+    def stop(self):
+        self.stopped.set()
