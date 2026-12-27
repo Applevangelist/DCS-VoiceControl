@@ -77,7 +77,7 @@ class SRSClient:
     """One connection for one coalition and up to 11 channels.
 
     channels: list of dicts with id, freq (Hz), mod.
-    on_call(client, channel, speaker, frames) runs in the receiver thread. speaker has name, unit_id.
+    on_call(client, channel, speaker, frames) runs in the receiver thread. speaker has name, side, unit_id.
     """
 
     def __init__(self, host, port, side, password, on_call, name="VOICECONTROL", debug=False):
@@ -198,7 +198,8 @@ class SRSClient:
             who = f'"{peer["name"]}" {SIDES.get(peer["side"])}' if peer else "unknown client"
             self._note("voice" + packet["origin"], f"voice from {who} on "
                        + ", ".join(radio_text(*x) for x in packet["radios"]))
-        if not peer or peer["side"] != self.side:
+        # Side 0: in single player SRS may not know the side. The caller checks the unit then.
+        if not peer or peer["side"] not in (self.side, 0):
             return
         channel = self._channel_for(packet)
         if not channel:

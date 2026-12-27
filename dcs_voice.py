@@ -394,12 +394,20 @@ class SrsBridge:
 
     def on_call(self, client, channel, speaker, frames):
         # Only players. This also keeps the bot from hearing the TTS answers of AWACS and tower.
-        if speaker["unit_id"] in self.players or speaker["name"] in self.players:
+        known = speaker["unit_id"] in self.players
+        if speaker["side"] == 0:
+            # SRS does not know the side: rely on the unit, and let one connection answer.
+            if channel["side"] == 0 and client.side != max(self.clients):
+                return
+        else:
+            known = known or speaker["name"] in self.players
+        if known:
             print(f'[{channel["id"]}] {speaker["name"]}: call received', flush=True)
             self.jobs.put((time.monotonic(), channel, speaker, frames))
         elif speaker["name"] not in self.ignored:
             self.ignored.add(speaker["name"])
-            print(f'[{channel["id"]}] {speaker["name"]} is not a player in the mission, ignored',
+            print(f'[{channel["id"]}] {speaker["name"]} is not a player in the mission, ignored '
+                  f'(unit {speaker["unit_id"]})',
                   flush=True)
 
     def work(self, job):
