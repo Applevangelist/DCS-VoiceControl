@@ -25,6 +25,14 @@ MAX_SECONDS = 15       # longer calls are cut
 FRAME_SECONDS = 0.04
 
 
+SIDES = {0: "SPECTATOR", 1: "RED", 2: "BLUE"}
+MODULATIONS = {0: "AM", 1: "FM", 2: "INTERCOM", 4: "HAVEQUICK", 5: "SATCOM", 6: "MIDS", 7: "SINCGARS"}
+
+
+def radio_text(freq, mod, encryption=0):
+    return f"{freq / 1e6:.3f} {MODULATIONS.get(mod, mod)}" + (f" ENCRYPTED {encryption}" if encryption else "")
+
+
 def new_guid():
     alphabet = string.ascii_letters + string.digits
     return "".join(secrets.choice(alphabet) for _ in range(GUID_LENGTH))
@@ -72,12 +80,14 @@ class SRSClient:
     on_call(client, channel, speaker, frames) runs in the receiver thread. speaker has name, unit_id.
     """
 
-    def __init__(self, host, port, side, password, on_call, name="VOICECONTROL"):
+    def __init__(self, host, port, side, password, on_call, name="VOICECONTROL", debug=False):
         self.address = (host, port)
         self.side = side
         self.password = password
         self.on_call = on_call
         self.name = name
+        self.debug = debug
+        self.noted = {}        # debug lines already printed
         self.guid = new_guid()
         self.channels = []
         self.peers = {}        # GUID -> {name, side, unit_id}
@@ -116,6 +126,12 @@ class SRSClient:
             except OSError:
                 pass  # the reader notices the lost connection and reconnects
 
+    def _note(self, key, text):
+        """Print a debug line, but only when it changed."""
+        if self.debug and self.noted.get(key) != text:
+            self.noted[key] = text
+            print(f"DEBUG {SIDES[self.side]}: {text}", flush=True)
+
     def _remember(self, info):
         guid = info.get("ClientGuid")
         if not guid or guid == self.guid:
@@ -126,6 +142,11 @@ class SRSClient:
         radio = info.get("RadioInfo")  # missing in partial updates
         if radio:
             peer["unit_id"] = radio.get("unitId", 0)
+            peer["radios"] = ", ".join(
+                radio_text(x["freq"], x["modulation"], x.get("encKey") if x.get("enc") else 0)
+                for x in radio.get("radios") or [] if x and x.get("modulation") != DISABLED)
+        self._note(guid, f'SRS client "{peer["name"]}" {SIDES.get(peer["side"], peer["side"])}, '
+                         f'unit {peer["unit_id"]}, radios: {peer.get("radios") or "none"}')
 
     def _on_message(self, message):
         kind = message.get("MsgType")
@@ -170,8 +191,13 @@ class SRSClient:
     def _on_voice(self, data, now):
         packet = parse_voice(data)
         if not packet or not packet["audio"]:
+            self._note("bad", f"unreadable voice packet, {len(data)} bytes: {data[:6].hex()}")
             return
         peer = self.peers.get(packet["origin"])
+        if self.debug:
+            who = f'"{peer["name"]}" {SIDES.get(peer["side"])}' if peer else "unknown client"
+            self._note("voice" + packet["origin"], f"voice from {who} on "
+                       + ", ".join(radio_text(*x) for x in packet["radios"]))
         if not peer or peer["side"] != self.side:
             return
         channel = self._channel_for(packet)
@@ -219,7 +245,9 @@ class SRSClient:
                 try:
                     data = self.udp.recv(2048)
                     self.last_udp = now = time.monotonic()
-                    if len(data) != GUID_LENGTH:
+                    if len(data) == GUID_LENGTH:
+                        self._note("ping", "server answers on UDP")
+                    else:
                         self._on_voice(data, now)
                 except (TimeoutError, ConnectionResetError, ConnectionRefusedError):
                     now = time.monotonic()

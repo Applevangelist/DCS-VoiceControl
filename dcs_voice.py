@@ -371,7 +371,8 @@ class SrsBridge:
             while len(clients) < len(parts):
                 from srs_client import SRSClient
                 host, port = self.args.srs
-                client = SRSClient(host, port, side, self.passwords[side], self.on_call)
+                client = SRSClient(host, port, side, self.passwords[side], self.on_call,
+                                   debug=getattr(self.args, "debug", False))
                 clients.append(client)
                 client.set_channels(parts[len(clients) - 1])
                 client.start()
@@ -516,6 +517,7 @@ def main():
     ap.add_argument("--replay", metavar="FOLDER", help="check the recordings of a test again")
     ap.add_argument("--srs", metavar="HOST:PORT", type=server_address,
                     help="listen on this SRS server instead of the microphone")
+    ap.add_argument("--debug", action="store_true", help="show what SRS reports (with --srs)")
     ap.add_argument("--info-port", type=int, default=10311,
                     help="port on which the mission reports its channels")
     ap.add_argument("--threads", type=int, default=4, help="CPU cores for the recognition")

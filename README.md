@@ -39,6 +39,7 @@ Die Frequenzen kommen aus den MOOSE-Objekten. Teilen sich zwei Stellen einen Kan
 - Gehört werden nur Spieler, nicht die TTS-Stimmen.
 - Sprüche mit "cleared" gelten als Readback und lösen nichts aus.
 - Auf der LSO-Frequenz gibt es kein "Say again?".
+- `--debug` zeigt, welche Clients und Funkgeräte SRS meldet und was gefunkt wird.
 - `--threads 4` begrenzt die Kerne, die Priorität liegt unter der von DCS.
 
 In einer leeren Mission zum Ausprobieren: `TestAwacs.lua` statt der eigenen `voice`-Zeilen laden (251.000 MHz AM, Blau).
