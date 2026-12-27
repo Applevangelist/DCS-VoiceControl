@@ -503,7 +503,6 @@ def run_voice(sender, args):
 
 
 def main():
-    faulthandler.enable()  # a crash inside a library prints where it happened
     ap = argparse.ArgumentParser(description="Voice control for DCS")
     ap.add_argument("--player", help="your player name exactly as in DCS")
     ap.add_argument("--host", default="127.0.0.1")
@@ -541,4 +540,5 @@ def main():
 
 
 if __name__ == "__main__":
+    faulthandler.enable()  # a crash inside a library prints where it happened
     main()
