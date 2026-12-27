@@ -4,3 +4,4 @@ __pycache__/
 recordings/
 server.ini
 logs/
+.pytest_cache/
