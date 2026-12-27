@@ -41,6 +41,8 @@ Die Frequenzen kommen aus den MOOSE-Objekten. Teilen sich zwei Stellen einen Kan
 - Auf der LSO-Frequenz gibt es kein "Say again?".
 - `--threads 4` begrenzt die Kerne, die Priorität liegt unter der von DCS.
 
+In einer leeren Mission zum Ausprobieren: `TestAwacs.lua` statt der eigenen `voice`-Zeilen laden (251.000 MHz AM, Blau).
+
 ## Erkennung messen (ohne DCS)
 
 `python dcs_voice.py --test AWACS` (auch `ATC`, `CARRIER` oder ohne Angabe alle) zeigt die Sätze nacheinander an.
