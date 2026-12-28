@@ -113,7 +113,10 @@ HOLD_SHORT = re.compile(r"\bhold(ing)? (short|position)\b")
 # Readbacks that contain no request. They get no "say again".
 ATC_READBACK = re.compile(
     r"\b(hold(ing)? (short|position)|taxi(ing)? (to|via|runway)|contact(ing)?|switch(ing)?|monitor(ing)?"
-    r"|(going|over) to|frequency change|vacat(e|ing)|(down|up)wind|startup approved|qnh)\b")
+    r"|(going|over) to|frequency change|vacat(e|ing)|(down|up)wind|startup approved|qnh|inbound traffic"
+    r"|when ready|turn(ing)? to final|clearance cancell?ed)\b")
+# "Hold position, we got inbound traffic" is not "inbound", "request takeoff again when ready" is no request yet.
+NO_REQUEST = re.compile(r"\b(inbound traffic|request (your )?takeoff (again )?when ready|request takeoff again when|turn(ing)? to final)\b")
 CHATTY = {"LSO"}       # never "say again" here: ball calls are no commands
 MAX_WAIT = 10          # seconds; older calls are dropped if recognition falls behind
 
@@ -338,8 +341,12 @@ def decide(text, kind):
     call = normalize(text)
     readback = kind == "ATC" and ATC_READBACK.search(call)
     if kind == "ATC":
-        call = HOLD_SHORT.sub(" ", call)
+        told_to_wait = HOLD_SHORT.search(call)
+        call = NO_REQUEST.sub(" ", HOLD_SHORT.sub(" ", call))
     command, _ = parse(call, kind)
+    # "Hold position, one flight inbound" repeats what the tower said about others.
+    if kind == "ATC" and command == "INBOUND" and told_to_wait:
+        return None
     if command:
         return command
     return None if readback or words & ACKNOWLEDGE or kind in CHATTY else "SAY_AGAIN"

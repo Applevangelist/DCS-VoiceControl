@@ -18,7 +18,7 @@
 -- @extends Core.Base#BASE
 VOICECONTROL = {
   ClassName = "VOICECONTROL",
-  version   = "0.2.4",
+  version   = "0.2.5",
   verbose   = true,
 }
 
@@ -195,8 +195,13 @@ function VOICECONTROL:_GetChannels()
     if type(freqs) ~= "table" then freqs = { freqs } end
     for i, freq in ipairs(freqs) do
       local mod = type(mods) == "table" and (mods[i] or mods[1]) or mods
-      channels[#channels + 1] = { id = i == 1 and id or id.."/"..i, kind = kind, side = side,
-        freq = freq, mod = mod or radio.modulation.AM, facility = facility, station = station }
+      -- Stations of one airbase that share a frequency are one channel, the first one counts.
+      local known = false
+      for _, c in ipairs(channels) do
+        known = known or (station and c.facility == facility and math.abs(c.freq - freq) < 0.001 and c.mod == (mod or radio.modulation.AM))
+      end
+      if not known then channels[#channels + 1] = { id = i == 1 and id or id.."/"..i, kind = kind, side = side,
+        freq = freq, mod = mod or radio.modulation.AM, facility = facility, station = station } end
     end
   end
   for i, awacs in ipairs(self.facilities.AWACS) do
@@ -205,8 +210,9 @@ function VOICECONTROL:_GetChannels()
   for _, atc in ipairs(self.facilities.ATC) do
     add(atc.airbasename, "ATC", atc, atc:GetCoalition(), atc.frequency, atc.modulation, "Tower")
     -- Ground, approach and departure can have their own frequencies (FLIGHTCONTROL 0.9.0 and later).
-    for name, station in pairs(atc.stations or {}) do
-      if station.frequency ~= atc.frequency then
+    for _, name in ipairs({ "Ground", "Approach", "Departure" }) do
+      local station = atc.stations and atc.stations[name]
+      if station then
         add(atc.airbasename.." "..name, "ATC", atc, atc:GetCoalition(), station.frequency, station.modulation, name)
       end
     end
@@ -317,6 +323,17 @@ function VOICECONTROL:_IsAllowed(Check, Awacs)
   return true
 end
 
+--- [Internal] Check if a FLIGHTCONTROL station can be heard on a channel.
+function VOICECONTROL:_IsOnChannel(Facility, Station, Channel)
+  local freqs, mods = Facility:GetStationFrequency(Station)
+  if type(freqs) ~= "table" then freqs = { freqs } end
+  for i, freq in ipairs(freqs) do
+    local mod = type(mods) == "table" and (mods[i] or mods[1]) or mods or radio.modulation.AM
+    if math.abs(freq - Channel.freq) < 0.001 and mod == Channel.mod then return true end
+  end
+  return false
+end
+
 --- [Internal] The answer comes on the frequency of the station in charge, so a call on another one would seem to be ignored.
 -- Tell the player on the frequency he used which station to contact.
 -- @return #boolean If true, the call was on the wrong frequency.
@@ -326,12 +343,7 @@ function VOICECONTROL:_IsWrongStation(Command, Channel, Facility, GroupName)
   local flight = _DATABASE:GetOpsGroup(GroupName)
   if not flight then return false end
   local station = VOICECONTROL.Stations[Command] or Facility:_GetStation(flight)
-  local freqs, mods = Facility:GetStationFrequency(station)
-  if type(freqs) ~= "table" then freqs = { freqs } end
-  for i, freq in ipairs(freqs) do
-    local mod = type(mods) == "table" and (mods[i] or mods[1]) or mods or radio.modulation.AM
-    if math.abs(freq - Channel.freq) < 0.001 and mod == Channel.mod then return false end
-  end
+  if self:_IsOnChannel(Facility, station, Channel) then return false end
   local contact = Facility:_GetContactText(flight, Channel.station, station)
   if contact == "" then return false end
   Facility:TransmissionTower(string.format("%s, %s%s.", Facility:_GetCallsignName(flight), Facility.alias, contact), flight, nil, Channel.station)
@@ -352,12 +364,16 @@ end
 
 --- [Internal] Call a FLIGHTCONTROL method and let it answer on the frequency the player used.
 -- Otherwise, the answer to e.g. an ATIS request at tower comes on ground while the player is parking.
-function VOICECONTROL:_CallOnStation(Station, Method, Facility, GroupName)
+-- If the station in charge shares this frequency, it answers under its own name.
+function VOICECONTROL:_CallOnStation(Channel, Method, Facility, GroupName)
   local flight = _DATABASE:GetOpsGroup(GroupName)
   local transmit = Facility.TransmissionTower
   local own = rawget(Facility, "TransmissionTower")
   Facility.TransmissionTower = function(fc, text, toflight, delay, station)
-    return transmit(fc, text, toflight, delay, toflight == flight and Station or station)
+    if toflight and toflight == flight and not self:_IsOnChannel(fc, station or fc:_GetStation(flight), Channel) then
+      station = Channel.station
+    end
+    return transmit(fc, text, toflight, delay, station)
   end
   local ok, err = pcall(self._CallWithoutPilotVoice, self, Method, Facility, GroupName)
   Facility.TransmissionTower = own
@@ -435,8 +451,8 @@ function VOICECONTROL:_OnPacket(Data)
       self:I(self.lid.."wrong frequency: "..channel.id)
       return
     end
-    if channel and channel.station then
-      self:_CallOnStation(channel.station, method, facility, group:GetName())
+    if channel and type(facility.stations) == "table" and next(facility.stations) then
+      self:_CallOnStation(channel, method, facility, group:GetName())
     else
       self:_CallWithoutPilotVoice(method, facility, group:GetName())
     end

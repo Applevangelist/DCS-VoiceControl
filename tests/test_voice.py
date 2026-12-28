@@ -93,13 +93,19 @@ def test_answer_on_used_frequency():
       atc.stations={Ground={frequency=262,modulation=0},Departure={frequency=262,modulation=0}}
       FC={TransmissionTower=function(self,t,f,d,s) sent[#sent+1]=t..":"..tostring(s) end}
       setmetatable(atc,{__index=function(t,k) return FC[k] end})
+      function FC:GetStationFrequency(s) local x=self.stations[s] or self return x.frequency,x.modulation end
+      function FC:_GetStation() return charge end charge="Ground"
       function FC:_PlayerInfoATIS() self:TransmissionTower("atis",flight,10) self:TransmissionTower("all",other,10,"Ground") end
       function FC:_PlayerAbortTaxi() error("boom") end
       v:AddFlightControl(atc) v.channels={} ch=v:_GetChannels() for _,c in ipairs(ch) do v.channels[c.id]=c end v:_CheckChannels(ch)''')
     assert not list(g.errs.values())   # ground and departure of one airbase may share a frequency
     say=lambda c,cmd: g.v._OnPacket(g.v,json.dumps({"player":"Tömas","channel":c,"cmd":cmd}))
     say("Batumi","ATIS"); say("Batumi Ground","ATIS")
-    assert list(g.sent.values())==["atis:Tower","all:Ground","atis:Ground","all:Ground"]
+    assert list(g.sent.values())==["atis:Tower","all:Ground","atis:nil","all:Ground"]   # nil: already the right station
+    # Departure shares the frequency of ground: one channel, and departure answers under its own name.
+    assert [g.ch[i].id for i in g.ch]==["Batumi","Batumi Ground"]
+    L.execute('sent={} charge="Departure"'); say("Batumi Ground","ATIS"); say("Batumi","ATIS")
+    assert list(g.sent.values())==["atis:nil","all:Ground","atis:Tower","all:Ground"]
     with pytest.raises(Exception,match="boom"): say("Batumi","ABORT_TAXI")
     assert L.eval("rawget(atc,'TransmissionTower')==nil")
     L.execute("atc.stations={} b=setmetatable({airbasename='Kobuleti',frequency=261,modulation=0,stations={}},getmetatable(atc)) b.GetCoalition=atc.GetCoalition v:AddFlightControl(b) v:_CheckChannels(v:_GetChannels())")
@@ -107,10 +113,14 @@ def test_answer_on_used_frequency():
 
 @pytest.mark.parametrize("text,expected",[(t,None) for t in ("contacting tower two six one","switching to tower","switching to approach","contact departure 264",
     "Enfield one one, taxi to runway one three","taxi runway one three via Charlie, hold short","holding short runway one three","hold short runway 13","holding position",
-    "vacate runway via Charlie","startup approved, runway one three, QNH two nine nine two","joining left downwind runway three one","cleared for takeoff")]
+    "vacate runway via Charlie","startup approved, runway one three, QNH two nine nine two","joining left downwind runway three one","cleared for takeoff",
+    "hold position, inbound traffic","holding position, we got inbound traffic","holding position, one flight inbound","hold short, one inbound","inbound traffic, copied",
+    "takeoff clearance cancelled, vacating the runway","takeoff clearance cancelled, request takeoff again when ready","left turn to final")]
     +[("holding short runway one three, ready for departure","TAKEOFF"),("request taxi to runway","TAXI"),("Batumi Ground, Enfield, ready to taxi","TAXI"),("ready to taxi via Charlie","TAXI"),
     ("holding","HOLDING"),("holding at angels five","HOLDING"),("established holding","HOLDING"),("abort holding","ABORT_HOLDING"),("abort taxi","ABORT_TAXI"),("confirm approach","CONFIRM_LANDING"),
-    ("visual approach","INBOUND_VISUAL"),("direct approach","DIRECT_APPROACH"),("contact tower, request takeoff","TAKEOFF"),("blah blub","SAY_AGAIN")])
+    ("visual approach","INBOUND_VISUAL"),("direct approach","DIRECT_APPROACH"),("contact tower, request takeoff","TAKEOFF"),("blah blub","SAY_AGAIN"),
+    ("Enfield one one, inbound","INBOUND"),("one flight inbound for landing","INBOUND"),("request traffic","TRAFFIC"),("cancel takeoff","ABORT_TAKEOFF"),("on final","CONFIRM_LANDING"),
+    ("holding short, request takeoff","TAKEOFF"),("request takeoff again","TAKEOFF"),("clear of the runway, request parking","PARKING"),("abort inbound","ABORT_INBOUND")])
 def test_readback(text,expected): assert v.decide(text,"ATC")==expected, v.parse(text,"ATC")
 
 def test_prefix():

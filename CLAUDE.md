@@ -46,6 +46,7 @@ VoiceControl.lua -> JSON per UDP 127.0.0.1:10311 -> Bot (Kanäle und Spieler, al
 - FLIGHTCONTROL kann eigene Frequenzen für Ground, Approach und Departure haben (`stations`, ab 0.9.0). Jede wird ein eigener Kanal mit `station`.
 - Falsche Station: Der Ruf wird nicht ausgeführt, die gerufene Stelle nennt die richtige (`_IsWrongStation`). Ausnahmen stehen in `AnyStation`.
 - Antworten von FLIGHTCONTROL kommen auf der Frequenz, auf der gerufen wurde (`_CallOnStation`).
+- Teilen sich Stationen eines Platzes eine Frequenz, sind sie ein Kanal. Es antwortet die zuständige Station unter ihrem Namen.
 - Der Spieler hat schon selbst gesprochen, daher schweigt die TTS-Stimme des Piloten bei Sprachrufen (`_CallWithoutPilotVoice`).
 - Pro Koalition eine SRS-Verbindung mit eigenem Passwort, je 11 Kanäle.
 - SRS steht unter GPLv3: keinen Code übernehmen, nur nach `PROTOCOL.md` im SRS-Repo arbeiten. SkyEye (MIT) taugt als Vorlage.
