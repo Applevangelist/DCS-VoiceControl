@@ -18,7 +18,7 @@
 -- @extends Core.Base#BASE
 VOICECONTROL = {
   ClassName = "VOICECONTROL",
-  version   = "0.2.3",
+  version   = "0.2.4",
   verbose   = true,
 }
 
@@ -219,6 +219,7 @@ function VOICECONTROL:_GetChannels()
 end
 
 --- [Internal] Warn once about each pair of channels that cannot be told apart.
+-- Stations of the same airbase may share a frequency, as the FLIGHTCONTROL is the same.
 function VOICECONTROL:_CheckChannels(Channels)
   self.warned = self.warned or {}
   for i = 1, #Channels do
@@ -226,7 +227,8 @@ function VOICECONTROL:_CheckChannels(Channels)
       local a, b = Channels[i], Channels[j]
       local sameside = a.side == b.side or a.side == 0 or b.side == 0
       local pair = a.id.." and "..b.id
-      if sameside and a.mod == b.mod and math.abs(a.freq - b.freq) < 0.001 and not self.warned[pair] then
+      local samefacility = a.facility == b.facility and a.kind == b.kind
+      if sameside and not samefacility and a.mod == b.mod and math.abs(a.freq - b.freq) < 0.001 and not self.warned[pair] then
         self.warned[pair] = true
         self:E(self.lid..string.format("WARNING: %s share %.3f MHz, calls go to %s", pair, a.freq, a.id))
       end
@@ -348,6 +350,20 @@ function VOICECONTROL:_CallWithoutPilotVoice(Method, Facility, GroupName)
   if not ok then error(err, 0) end
 end
 
+--- [Internal] Call a FLIGHTCONTROL method and let it answer on the frequency the player used.
+-- Otherwise, the answer to e.g. an ATIS request at tower comes on ground while the player is parking.
+function VOICECONTROL:_CallOnStation(Station, Method, Facility, GroupName)
+  local flight = _DATABASE:GetOpsGroup(GroupName)
+  local transmit = Facility.TransmissionTower
+  local own = rawget(Facility, "TransmissionTower")
+  Facility.TransmissionTower = function(fc, text, toflight, delay, station)
+    return transmit(fc, text, toflight, delay, toflight == flight and Station or station)
+  end
+  local ok, err = pcall(self._CallWithoutPilotVoice, self, Method, Facility, GroupName)
+  Facility.TransmissionTower = own
+  if not ok then error(err, 0) end
+end
+
 --- [Internal] Handle one packet.
 function VOICECONTROL:_OnPacket(Data)
   local ok, msg = pcall(net.json2lua, Data)
@@ -419,7 +435,11 @@ function VOICECONTROL:_OnPacket(Data)
       self:I(self.lid.."wrong frequency: "..channel.id)
       return
     end
-    self:_CallWithoutPilotVoice(method, facility, group:GetName())
+    if channel and channel.station then
+      self:_CallOnStation(channel.station, method, facility, group:GetName())
+    else
+      self:_CallWithoutPilotVoice(method, facility, group:GetName())
+    end
   else
     method(facility, unit:GetName())
   end

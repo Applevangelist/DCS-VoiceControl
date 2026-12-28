@@ -71,7 +71,7 @@ PHRASES = {
         "HOLDING": ["holding", "established holding"],
         "ABORT_HOLDING": ["abort holding", "leaving holding"],
         "DIRECT_APPROACH": ["direct approach", "straight in approach", "request landing", "airfield in sight"],
-        "CONFIRM_LANDING": ["confirm landing", "on final"],
+        "CONFIRM_LANDING": ["confirm landing", "confirm approach", "confirming approach", "on final"],
         "ABORT_LANDING": ["abort landing", "going around"],
         "PARKING": ["request parking", "reserve parking"],
         "CANCEL_PARKING": ["cancel parking"],
@@ -108,6 +108,12 @@ VOCABULARY = {**PHRASES, **CHANNEL_PHRASES}
 READBACK = {"cleared"}
 # With these words an unknown call gets no "say again".
 ACKNOWLEDGE = {"roger", "copy", "copies", "wilco", "thanks", "thank"}
+# On ATC frequencies: "holding short" is not "holding". A request in the same call still counts.
+HOLD_SHORT = re.compile(r"\bhold(ing)? (short|position)\b")
+# Readbacks that contain no request. They get no "say again".
+ATC_READBACK = re.compile(
+    r"\b(hold(ing)? (short|position)|taxi(ing)? (to|via|runway)|contact(ing)?|switch(ing)?|monitor(ing)?"
+    r"|(going|over) to|frequency change|vacat(e|ing)|(down|up)wind|startup approved|qnh)\b")
 CHATTY = {"LSO"}       # never "say again" here: ball calls are no commands
 MAX_WAIT = 10          # seconds; older calls are dropped if recognition falls behind
 
@@ -329,10 +335,14 @@ def decide(text, kind):
     words = set(normalize(text).split())
     if not words or words & READBACK:
         return None
-    command, _ = parse(text, kind)
+    call = normalize(text)
+    readback = kind == "ATC" and ATC_READBACK.search(call)
+    if kind == "ATC":
+        call = HOLD_SHORT.sub(" ", call)
+    command, _ = parse(call, kind)
     if command:
         return command
-    return None if words & ACKNOWLEDGE or kind in CHATTY else "SAY_AGAIN"
+    return None if readback or words & ACKNOWLEDGE or kind in CHATTY else "SAY_AGAIN"
 
 
 class SrsBridge:

@@ -85,6 +85,34 @@ def test_wrong_frequency():
     # All stations on one frequency: nothing to refuse.
     L.execute("atc.stations={}"); say("Batumi","TAXI"); assert len(list(g.calls.values()))==5
 
+def test_answer_on_used_frequency():
+    L=LuaRuntime(); g=L.globals(); g.pyjson=lambda x: L.table_from(json.loads(x))
+    L.execute(STUB+src+"\nVOICECONTROL.E=log VOICECONTROL.I=function() end radio={modulation={AM=0,FM=1}}")
+    L.execute('''flight={} other={} _DATABASE.GetOpsGroup=function() return flight end sent={}
+      v=VOICECONTROL:New() atc=fac("ATC",2) atc.airbasename="Batumi" atc.alias="Batumi Tower" atc.frequency=261 atc.modulation=0
+      atc.stations={Ground={frequency=262,modulation=0},Departure={frequency=262,modulation=0}}
+      FC={TransmissionTower=function(self,t,f,d,s) sent[#sent+1]=t..":"..tostring(s) end}
+      setmetatable(atc,{__index=function(t,k) return FC[k] end})
+      function FC:_PlayerInfoATIS() self:TransmissionTower("atis",flight,10) self:TransmissionTower("all",other,10,"Ground") end
+      function FC:_PlayerAbortTaxi() error("boom") end
+      v:AddFlightControl(atc) v.channels={} ch=v:_GetChannels() for _,c in ipairs(ch) do v.channels[c.id]=c end v:_CheckChannels(ch)''')
+    assert not list(g.errs.values())   # ground and departure of one airbase may share a frequency
+    say=lambda c,cmd: g.v._OnPacket(g.v,json.dumps({"player":"Tömas","channel":c,"cmd":cmd}))
+    say("Batumi","ATIS"); say("Batumi Ground","ATIS")
+    assert list(g.sent.values())==["atis:Tower","all:Ground","atis:Ground","all:Ground"]
+    with pytest.raises(Exception,match="boom"): say("Batumi","ABORT_TAXI")
+    assert L.eval("rawget(atc,'TransmissionTower')==nil")
+    L.execute("atc.stations={} b=setmetatable({airbasename='Kobuleti',frequency=261,modulation=0,stations={}},getmetatable(atc)) b.GetCoalition=atc.GetCoalition v:AddFlightControl(b) v:_CheckChannels(v:_GetChannels())")
+    assert len(list(g.errs.values()))==1
+
+@pytest.mark.parametrize("text,expected",[(t,None) for t in ("contacting tower two six one","switching to tower","switching to approach","contact departure 264",
+    "Enfield one one, taxi to runway one three","taxi runway one three via Charlie, hold short","holding short runway one three","hold short runway 13","holding position",
+    "vacate runway via Charlie","startup approved, runway one three, QNH two nine nine two","joining left downwind runway three one","cleared for takeoff")]
+    +[("holding short runway one three, ready for departure","TAKEOFF"),("request taxi to runway","TAXI"),("Batumi Ground, Enfield, ready to taxi","TAXI"),("ready to taxi via Charlie","TAXI"),
+    ("holding","HOLDING"),("holding at angels five","HOLDING"),("established holding","HOLDING"),("abort holding","ABORT_HOLDING"),("abort taxi","ABORT_TAXI"),("confirm approach","CONFIRM_LANDING"),
+    ("visual approach","INBOUND_VISUAL"),("direct approach","DIRECT_APPROACH"),("contact tower, request takeoff","TAKEOFF"),("blah blub","SAY_AGAIN")])
+def test_readback(text,expected): assert v.decide(text,"ATC")==expected, v.parse(text,"ATC")
+
 def test_prefix():
     for f,c in v.PHRASES.items():
         for cmd,ps in c.items():

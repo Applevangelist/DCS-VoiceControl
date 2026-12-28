@@ -42,6 +42,11 @@ VoiceControl.lua -> JSON per UDP 127.0.0.1:10311 -> Bot (Kanäle und Spieler, al
 - Im Einzelspieler meldet SRS die Koalition 0 (Spectator) und wechselnde Namen. Dann zählt nur die Objekt-ID.
 - Lieber "Say again?" als ein falscher Befehl. Abbrüche, Check-out und Emergency brauchen 92 statt 80 Punkte.
 - "cleared" gilt als Readback und löst nichts aus. Auf LSO gibt es kein "Say again?".
+- Weitere Readbacks auf ATC-Frequenzen (`ATC_READBACK`) unterdrücken nur "Say again?". Eine Anfrage im selben Spruch wird ausgeführt.
+- FLIGHTCONTROL kann eigene Frequenzen für Ground, Approach und Departure haben (`stations`, ab 0.9.0). Jede wird ein eigener Kanal mit `station`.
+- Falsche Station: Der Ruf wird nicht ausgeführt, die gerufene Stelle nennt die richtige (`_IsWrongStation`). Ausnahmen stehen in `AnyStation`.
+- Antworten von FLIGHTCONTROL kommen auf der Frequenz, auf der gerufen wurde (`_CallOnStation`).
+- Der Spieler hat schon selbst gesprochen, daher schweigt die TTS-Stimme des Piloten bei Sprachrufen (`_CallWithoutPilotVoice`).
 - Pro Koalition eine SRS-Verbindung mit eigenem Passwort, je 11 Kanäle.
 - SRS steht unter GPLv3: keinen Code übernehmen, nur nach `PROTOCOL.md` im SRS-Repo arbeiten. SkyEye (MIT) taugt als Vorlage.
 - Passwörter nur in `server.ini` oder Umgebungsvariablen, nie im Repo, im Log oder als Argument.
@@ -63,9 +68,8 @@ Noch nicht in echt getestet:
 
 1. Auf dem Server (16 Kerne, keine GPU) in Betrieb nehmen. Dort reichen `faster-whisper rapidfuzz numpy`.
 2. Phrasen und Schwellen anhand der Logs nachziehen (Zeilen mit `SAY_AGAIN`, falsche Befehle).
-3. "Taxi to runway one three" als Readback führt noch zu "Say again?".
-4. Klären: Die Clientliste im SRS-Server zeigte den Bot als Spectator, obwohl die Anmeldung als Blau bestätigt war.
-5. Ideen: "Say again" gesprochen über SRS, PLAYERTASK als weitere Stelle.
+3. Klären: Die Clientliste im SRS-Server zeigte den Bot als Spectator, obwohl die Anmeldung als Blau bestätigt war.
+4. Ideen: "Say again" gesprochen über SRS, PLAYERTASK als weitere Stelle.
 
 ## Tests
 
