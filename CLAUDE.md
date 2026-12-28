@@ -51,7 +51,7 @@ VoiceControl.lua -> JSON per UDP 127.0.0.1:10311 -> Bot (Kanäle und Spieler, al
 - Pro Koalition eine SRS-Verbindung mit eigenem Passwort, je 11 Kanäle.
 - SRS steht unter GPLv3: keinen Code übernehmen, nur nach `PROTOCOL.md` im SRS-Repo arbeiten. SkyEye (MIT) taugt als Vorlage.
 - Passwörter nur in `server.ini` oder Umgebungsvariablen, nie im Repo, im Log oder als Argument.
-- Code und Kommentare auf Englisch, README auf Deutsch. Lua im MOOSE-Stil.
+- Code und Kommentare auf Englisch, README auf Deutsch (`README.md`) und Englisch (`README.en.md`), beide immer zusammen ändern. Lua im MOOSE-Stil.
 
 ## Stand 27.12.2026
 

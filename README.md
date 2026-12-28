@@ -1,5 +1,7 @@
 # DCS-Sprachsteuerung, Prototyp 0.2
 
+Deutsch | [English](README.en.md)
+
 SRS oder Mikrofon -> Whisper (lokal) -> Befehl -> UDP -> MOOSE
 
 ## Einrichtung
@@ -34,7 +36,7 @@ Der Name muss genau dem Spielernamen in DCS entsprechen. Skript und Mission lauf
    Passwörter nie ins Repo schreiben.
 
 Die Spieler funken normal über SRS. Frequenz und Modulation bestimmen, wer gerufen wird (AWACS, Tower, Marshal, LSO).
-Die Frequenzen kommen aus den MOOSE-Objekten. Teilen sich zwei Stellen einen Kanal, steht eine Warnung in `dcs.log`.
+Die Frequenzen kommen aus den MOOSE-Objekten. Teilen sich zwei Stellen einen Kanal, steht eine Warnung in `dcs.log`. Stationen desselben Platzes dürfen sich eine Frequenz teilen.
 
 - Gehört werden nur Spieler, nicht die TTS-Stimmen.
 - Hat FLIGHTCONTROL eigene Frequenzen für Ground, Approach oder Departure, wird auch dort zugehört.
