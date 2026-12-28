@@ -7,7 +7,7 @@ SRS or microphone -> Whisper (local) -> command -> UDP -> MOOSE
 ## Setup
 
 1. `require` and `package` must be enabled in `DCS World\Scripts\MissionScripting.lua` (as for MOOSE `SOCKET`). Check this after every DCS update.
-2. Load `VoiceControl.lua` in the mission after `Moose.lua`, then in your own script:
+2. The class `VOICECONTROL` is part of MOOSE after version 2.10.0 (`Sound/VoiceControl.lua`). Only for older versions, load the file `VoiceControl.lua` from here after `Moose.lua`. Then in your own script:
 
    ```lua
    voice = VOICECONTROL:New(10310)
@@ -30,7 +30,7 @@ The name must be exactly the player name in DCS. The script and the mission run 
 ## Via SRS (for all players)
 
 1. Switch on the External AWACS Mode in the SRS server and set passwords for blue and red.
-2. Start the mission with `VoiceControl.lua`. It reports channels and players to the script every 5 seconds.
+2. Start the mission with `VOICECONTROL`. It reports channels and players to the script every 5 seconds.
 3. On the same PC as DCS: `python dcs_voice.py --srs 127.0.0.1:5002`
    The script asks for the passwords. To avoid this, set the environment variables `SRS_BLUE_PASSWORD` and `SRS_RED_PASSWORD`.
    Never write passwords into the repository.
@@ -88,3 +88,8 @@ Commit, unable and abort only work with `PlayerCapAssignment`, the VID calls onl
 ## Troubleshooting
 
 Search for `VOICECONTROL` in `dcs.log`.
+
+## License
+
+Copyright (C) 2026 Applevangelist. GNU General Public License v3, like MOOSE, see `LICENSE`. No warranty.
+This project contains no SRS code. The Python packages are installed separately and have their own licenses.

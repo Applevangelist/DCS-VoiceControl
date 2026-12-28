@@ -12,7 +12,7 @@ VoiceControl.lua -> JSON per UDP 127.0.0.1:10311 -> Bot (Kanäle und Spieler, al
 
 ## Dateien
 
-- `VoiceControl.lua`: MOOSE-Klasse `VOICECONTROL`, läuft in der Mission. Braucht `require` und `package` desanitized.
+- `VoiceControl.lua`: MOOSE-Klasse `VOICECONTROL`, läuft in der Mission. Das Original liegt in MOOSE (`Sound/VoiceControl.lua`), hier eine identische Kopie für ältere MOOSE-Versionen und die Tests. Immer beide ändern. Braucht `require` und `package` desanitized.
 - `dcs_voice.py`: Phrasen, Parser, Whisper, SRS-Brücke. Modi: `--srs`, Mikrofon, `--text`, `--test`, `--replay`, dazu `--debug`.
 - `srs_client.py`: SRS-Client, der nur zuhört.
 - `server.py`, `start_server.bat`, `server.example.ini`: Dauerbetrieb mit Neustart und Tageslog.
