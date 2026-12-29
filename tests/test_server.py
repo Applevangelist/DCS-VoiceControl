@@ -9,10 +9,11 @@ def test_settings(tmp_path,monkeypatch):
     with pytest.raises(SystemExit,match="set blue"): server.load_settings(f)
     f.write_bytes(b"\xef\xbb\xbf"+f.read_bytes().replace(b"blue_password =",b"blue_password = a%b;#c"))
     c,e,d=server.load_settings(f); assert e["SRS_BLUE_PASSWORD"]=="a%b;#c" and "SRS_RED_PASSWORD" not in e and d==7 and "a%b" not in " ".join(c)
-    import dcs_voice,argparse; assert c[2:]==["--srs","127.0.0.1:5002","--model","small.en","--threads","4","--port","15310","--info-port","15311"]
-    t=f.read_bytes(); f.write_bytes(t.replace(b"\nport = 15310",b"").replace(b"\ninfo_port = 15311",b"")); assert server.load_settings(f)[0][8:]==["--port","10310","--info-port","10311"]
-    for bad in (b"port = 15311",b"port = abc",b"port = 80"):
-        f.write_bytes(t.replace(b"\nport = 15310",b"\n"+bad))
+    import dcs_voice,argparse; assert c[2:]==["--srs","127.0.0.1:5002","--model","small.en","--threads","4","--port","10310","--info-port","10311"]
+    t=f.read_bytes(); f.write_bytes(t.replace(b"\nport = 10310",b"\nport = 15310").replace(b"\ninfo_port = 10311",b"\ninfo_port = 15311")); assert server.load_settings(f)[0][8:]==["--port","15310","--info-port","15311"]
+    f.write_bytes(t.replace(b"\nport = 10310",b"").replace(b"\ninfo_port = 10311",b"")); assert server.load_settings(f)[0][8:]==["--port","10310","--info-port","10311"]
+    for bad in (b"port = 10311",b"port = abc",b"port = 80"):
+        f.write_bytes(t.replace(b"\nport = 10310",b"\n"+bad))
         with pytest.raises(SystemExit,match="port"): server.load_settings(f)
 def test_port_in_use():
     import socket,argparse,dcs_voice

@@ -17,6 +17,8 @@ VoiceControl.lua -> JSON per UDP 127.0.0.1:10311 -> Bot (Kanäle und Spieler, al
 - `srs_client.py`: SRS-Client, der nur zuhört.
 - `server.py`, `start_server.bat`, `server.example.ini`: Dauerbetrieb mit Neustart und Tageslog.
 - `.github/workflows/exe.yml`: baut `VoiceControl.exe` (`server.py` samt Bot, PyInstaller) unter Windows, testet sie mit echter Sprache und Whisper und legt sie als Release-Entwurf ab.
+- `licenses/`: Lizenztexte für die EXE. `collect.py` legt sie beim Bauen ins Paket und bricht ab, wenn eine Bibliothek in `THIRD-PARTY.md` fehlt.
+  `av` und `ctranslate2` sind deshalb auf feste Versionen gesetzt, `av` 19.1.0 enthält einen MP3-Encoder, dessen Quellcode nicht mehr erhältlich ist.
 - `TestAwacs.lua`: AWACS-Attrappe für eine leere Mission (251.000 MHz AM, Blau).
 - `tests/`: laufen ohne DCS, SRS und Whisper gegen nachgebaute Gegenstellen. `test_exe.py` läuft nur mit `VOICE_EXE`.
 

@@ -4,13 +4,26 @@ Deutsch | [English](README.en.md)
 
 SRS oder Mikrofon -> Whisper (lokal) -> Befehl -> UDP -> MOOSE
 
-## Einrichtung
+## Welche Variante?
+
+Es gibt den Bot als fertige `VoiceControl.exe` und als Python-Skript. Die Erkennung und die Befehle sind gleich.
+
+| | A: `VoiceControl.exe` | B: Python |
+|---|---|---|
+| Geeignet für | Server und eigene Missionen mit SRS | dasselbe, dazu Mikrofon ohne SRS, Testen, eigene Phrasen |
+| Voraussetzung | Windows, sonst nichts | Python 3.12 oder neuer und einige Pakete |
+| Größe | entpackt etwa 750 MB, Modell liegt bei | klein, lädt Pakete und Modell beim ersten Mal herunter |
+| Einstellungen | `server.ini` | `server.ini` oder Befehlszeile |
+
+Wer nur funken will, nimmt die EXE. In beiden Fällen läuft der Bot auf demselben PC wie DCS bzw. der DCS-Server.
+
+## Mission und SRS vorbereiten (für beide Varianten)
 
 1. In `DCS World\Scripts\MissionScripting.lua` müssen `require` und `package` freigegeben sein (wie für MOOSE `SOCKET`). Nach jedem DCS-Update prüfen.
 2. Die Klasse `VOICECONTROL` gehört nach MOOSE 2.10.0 zu MOOSE (`Sound/VoiceControl.lua`). Nur bei älteren Versionen nach `Moose.lua` die Datei `VoiceControl.lua` von hier laden. Danach im eigenen Skript:
 
    ```lua
-   voice = VOICECONTROL:New(10310)
+   voice = VOICECONTROL:New()
    voice:AddAwacs(myawacs)
    voice:AddFlightControl(myatc)
    voice:AddAirboss(myairboss)
@@ -18,22 +31,76 @@ SRS oder Mikrofon -> Whisper (lokal) -> Befehl -> UDP -> MOOSE
    ```
 
    Nur die Zeilen für Objekte übernehmen, die es in der Mission gibt.
-3. `pip install faster-whisper sounddevice pynput rapidfuzz numpy`
+3. Im SRS-Server den External AWACS Mode einschalten und Passwörter für Blau und Rot setzen.
 
-## Test
+## Variante A: VoiceControl.exe
+
+1. `VoiceControl-windows.zip` aus den [Releases](https://github.com/Applevangelist/DCS-VoiceControl/releases) herunterladen und den ganzen Ordner entpacken, z. B. nach `C:\DCS-VoiceControl`.
+   Die EXE braucht die Ordner `_internal` und `models` daneben.
+2. `server.example.ini` nach `server.ini` kopieren und ausfüllen, siehe [server.ini](#serverini).
+3. `VoiceControl.exe` starten. Sie ist nicht signiert, deshalb warnt Windows beim ersten Start: "Weitere Informationen", dann "Trotzdem ausführen".
+
+Internet braucht sie nicht, solange in `server.ini` das Modell `small.en` steht. Für eine neue Version den Ordner ersetzen und die eigene `server.ini` behalten.
+
+## Variante B: Python
+
+1. Dieses Repo herunterladen ("Code", dann "Download ZIP") oder mit Git klonen.
+2. Pakete installieren. In der Eingabeaufforderung (cmd) im Projektordner, einmalig:
+
+   ```
+   py -m venv .venv
+   .venv\Scripts\activate
+   pip install faster-whisper rapidfuzz numpy sounddevice pynput
+   ```
+
+   `sounddevice` und `pynput` braucht nur, wer ohne SRS direkt ins Mikrofon spricht.
+3. Bot starten, entweder mit `server.ini` oder von Hand:
+   - **Mit `server.ini`** (wie die EXE, für den Dauerbetrieb): `server.example.ini` nach `server.ini` kopieren, ausfüllen, siehe [server.ini](#serverini), und `start_server.bat` starten.
+     Die Datei nimmt die Umgebung `.venv` von selbst, wenn es sie gibt, sonst das normale Python.
+   - **Von Hand:** `python dcs_voice.py --srs 127.0.0.1:5002`. Das Skript fragt nach den Passwörtern.
+     Ohne Nachfrage: Umgebungsvariablen `SRS_BLUE_PASSWORD` und `SRS_RED_PASSWORD`. Passwörter nie ins Repo schreiben.
+
+Der erste Start lädt das Whisper-Modell herunter.
+Alle `python`-Befehle in dieser Anleitung gehen nur mit aktivierter Umgebung, in einem neuen Fenster also zuerst wieder `.venv\Scripts\activate`.
+
+### Ohne SRS testen
 
 1. Ohne Mikrofon: `python dcs_voice.py --player "Name" --text`, dann z. B. `awacs bogey dope` tippen.
-2. Mit Mikrofon: `python dcs_voice.py --player "Name"`. Der erste Start lädt das Whisper-Modell herunter.
+2. Mit Mikrofon: `python dcs_voice.py --player "Name"`, siehe [Tasten](#tasten).
 
-Der Name muss genau dem Spielernamen in DCS entsprechen. Skript und Mission laufen auf demselben PC.
+Der Name muss genau dem Spielernamen in DCS entsprechen.
 
-## Über SRS (für alle Spieler)
+## server.ini
 
-1. Im SRS-Server den External AWACS Mode einschalten und Passwörter für Blau und Rot setzen.
-2. Mission mit `VOICECONTROL` starten. Sie meldet dem Skript alle 5 Sekunden Kanäle und Spieler.
-3. Auf demselben PC wie DCS: `python dcs_voice.py --srs 127.0.0.1:5002`
-   Das Skript fragt nach den Passwörtern. Ohne Nachfrage: Umgebungsvariablen `SRS_BLUE_PASSWORD` und `SRS_RED_PASSWORD`.
-   Passwörter nie ins Repo schreiben.
+Gilt für `VoiceControl.exe` und `start_server.bat`.
+
+- **Adresse und Passwörter:** `srs` ist die Adresse des SRS-Servers. `blue_password` und `red_password` sind die Passwörter des External AWACS Mode, eine Seite kann leer bleiben.
+  Sie stehen dort im Klartext, die Datei bleibt lokal.
+- **Ports:** 10310 und 10311 sind der Standard und passen zur Mission. Sind sie belegt, z. B. bei mehreren DCS-Instanzen,
+  andere eintragen, z. B. 15310 und 15311, und dieselben in der Mission setzen, vor `voice:Start()`:
+
+  ```lua
+  voice = VOICECONTROL:New(15310)
+  voice.infoport = 15311
+  ```
+
+  Beide sind nur lokal (127.0.0.1) und brauchen keine Freigabe in der Firewall.
+- **Modell und Kerne:** `model` ist das Whisper-Modell, andere als `small.en` werden beim ersten Start heruntergeladen. `threads` begrenzt die Kerne, die Priorität liegt unter der von DCS.
+
+Endet der Bot, startet er nach 5 bis 60 Sekunden neu. Beenden mit Strg+C.
+Logs liegen in `logs/`, pro Tag eine Datei. Sie enthalten Spielernamen und erkannten Text und werden nach `log_days` Tagen gelöscht.
+
+Automatisch bei der Anmeldung starten (Pfad anpassen, ohne Leerzeichen, einmalig ausführen), für die EXE:
+
+```
+schtasks /create /tn "DCS VoiceControl" /sc onlogon /tr "C:\DCS-VoiceControl\VoiceControl.exe"
+```
+
+Für Python `start_server.bat` statt `VoiceControl.exe` eintragen.
+
+## Funken
+
+Ob zuerst die Mission oder der Bot startet, ist egal. Die Mission meldet dem Bot alle 5 Sekunden Kanäle und Spieler.
 
 Die Spieler funken normal über SRS. Frequenz und Modulation bestimmen, wer gerufen wird (AWACS, Tower, Marshal, LSO).
 Die Frequenzen kommen aus den MOOSE-Objekten. Teilen sich zwei Stellen einen Kanal, steht eine Warnung in `dcs.log`. Stationen desselben Platzes dürfen sich eine Frequenz teilen.
@@ -48,36 +115,10 @@ Die Frequenzen kommen aus den MOOSE-Objekten. Teilen sich zwei Stellen einen Kan
 - Auch andere Readbacks beim Tower bleiben still, z.B. "taxi to runway ...", "contacting tower ..." oder "holding short ...".
   Eine Anfrage im selben Spruch zählt: "holding short, ready for departure" fragt den Start an.
 - Auf der LSO-Frequenz gibt es kein "Say again?".
-- `--debug` zeigt, welche Clients und Funkgeräte SRS meldet und was gefunkt wird.
-- `--threads 4` begrenzt die Kerne, die Priorität liegt unter der von DCS.
 
 In einer leeren Mission zum Ausprobieren: `TestAwacs.lua` statt der eigenen `voice`-Zeilen laden (251.000 MHz AM, Blau).
 
-## Dauerbetrieb auf dem Server
-
-**Ohne Python:** `VoiceControl-windows.zip` aus den [Releases](https://github.com/Applevangelist/DCS-VoiceControl/releases) entpacken. Das Modell `small.en` liegt bei, Internet braucht es nicht.
-Dann wie unten, nur mit `VoiceControl.exe` statt `start_server.bat`. Die EXE ist nicht signiert, Windows warnt beim ersten Start.
-
-1. `server.example.ini` nach `server.ini` kopieren und die SRS-Passwörter eintragen. Sie stehen dort im Klartext, die Datei bleibt lokal.
-2. Die Ports in `server.ini` müssen zur Mission passen, vor `voice:Start()`:
-
-   ```lua
-   voice = VOICECONTROL:New(15310)
-   voice.infoport = 15311
-   ```
-
-   Beide sind nur lokal (127.0.0.1) und brauchen keine Freigabe in der Firewall. Ohne Angabe gelten 10310 und 10311.
-   Auf Servern mit mehreren DCS-Instanzen sind die oft belegt.
-3. `start_server.bat` starten. Endet der Bot, startet er nach 5 bis 60 Sekunden neu. Beenden mit Strg+C.
-4. Logs liegen in `logs/`, pro Tag eine Datei. Sie enthalten Spielernamen und erkannten Text und werden nach `log_days` Tagen gelöscht.
-
-Automatisch bei der Anmeldung starten (Pfad anpassen, ohne Leerzeichen, einmalig ausführen):
-
-```
-schtasks /create /tn "DCS VoiceControl" /sc onlogon /tr "C:\DCS-VoiceControl\start_server.bat"
-```
-
-## Erkennung messen (ohne DCS)
+## Erkennung messen (nur Python, ohne DCS)
 
 `python dcs_voice.py --test AWACS` (auch `ATC`, `CARRIER` oder ohne Angabe alle) zeigt die Sätze nacheinander an.
 Am Ende stehen Trefferquote, Verzögerung und alle Fehler da. Die Aufnahmen bleiben lokal in `recordings/`.
@@ -89,19 +130,28 @@ Dieselben Aufnahmen mit einem anderen Modell prüfen:
 
 ## Tasten
 
+Nur für Variante B mit Mikrofon ohne SRS. Mit SRS gelten die normalen Sendetasten von SRS.
+
 F13 = AWACS, F14 = ATC, F15 = Carrier. HOTAS-Tasten darauf legen oder `PTT_KEYS` oben in `dcs_voice.py` ändern.
 Reagieren die Tasten in DCS nicht, das Skript mit denselben Rechten starten wie DCS.
 
 ## Befehle
 
-Alle Phrasen stehen in `PHRASES` in `dcs_voice.py` (Englisch). Bei Unsicherheit kommt "Say again?".
+Alle Phrasen stehen in `PHRASES` in [dcs_voice.py](dcs_voice.py) (Englisch). Ändern lassen sie sich nur in Variante B. Bei Unsicherheit kommt "Say again?".
 Commit, Unable und Abort gehen nur mit `PlayerCapAssignment`, die VID-Meldungen nur bei ROE POLICE oder VID, wie im F10-Menü.
 
 ## Fehlersuche
 
-In `dcs.log` nach `VOICECONTROL` suchen.
+- In `dcs.log` nach `VOICECONTROL` suchen.
+- Der Bot bleibt bei `Waiting for the mission ...`: Die Mission läuft nicht oder die Ports in `server.ini` und Mission sind verschieden.
+- Zeigen, welche Clients und Funkgeräte SRS meldet und was gefunkt wird (vorher den laufenden Bot beenden, fragt nach den Passwörtern):
+  - EXE, in der Eingabeaufforderung im Ordner: `VoiceControl.exe --bot --srs 127.0.0.1:5002 --model models\small.en --debug`
+  - Python: `python dcs_voice.py --srs 127.0.0.1:5002 --debug`
+  - Bei anderen Ports zusätzlich `--port 15310 --info-port 15311`
+- Python, `ModuleNotFoundError: No module named ...`: Die Pakete fehlen in dem Python, das benutzt wird, meist in einer leeren `.venv`. Schritt 2 von Variante B ausführen.
 
 ## Lizenz
 
 Copyright (C) 2026 Applevangelist. GNU General Public License v3, wie MOOSE, siehe `LICENSE`. Ohne Gewähr.
-Das Projekt enthält keinen Code von SRS. Die Python-Pakete werden getrennt installiert und haben ihre eigenen Lizenzen.
+Das Projekt enthält keinen Code von SRS. Die Python-Pakete haben ihre eigenen Lizenzen und werden getrennt installiert.
+Nur `VoiceControl.exe` bringt sie mit, dazu FFmpeg, Whisper und weitere Software. Lizenzen und Quellcode: [licenses/THIRD-PARTY.md](licenses/THIRD-PARTY.md).

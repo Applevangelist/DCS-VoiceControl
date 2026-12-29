@@ -3,7 +3,7 @@ name: Windows EXE
 on:
   push:
     branches: [main]
-    paths: ['*.py', 'server.example.ini', 'tests/*.py', '.github/workflows/exe.yml']
+    paths: ['*.py', 'server.example.ini', 'tests/*.py', 'licenses/**', '.github/workflows/exe.yml']
   workflow_dispatch:
 
 permissions:
@@ -26,8 +26,13 @@ jobs:
         with:
           python-version: '3.12'
 
+      # licenses/THIRD-PARTY.md is written for these versions of av and ctranslate2.
+      # The NVIDIA library is proprietary and not needed, the EXE only uses the CPU.
       - name: Install
-        run: pip install faster-whisper rapidfuzz numpy pyinstaller pytest lupa
+        run: |
+          pip install faster-whisper av==17.1.0 ctranslate2==4.9.5 rapidfuzz numpy pyinstaller pytest lupa
+          if ($LASTEXITCODE) { exit 1 }
+          python -c "import ctranslate2, pathlib; [p.unlink() for p in pathlib.Path(ctranslate2.__file__).parent.glob('cudnn*.dll')]"
 
       - name: Unit tests
         run: python -m pytest tests
@@ -40,11 +45,13 @@ jobs:
           --exclude-module sounddevice --exclude-module pynput --exclude-module tkinter
           server.py
 
-      - name: Add model, settings and license
+      - name: Add model, settings and licenses
         run: |
           python -c "from faster_whisper import download_model; download_model('small.en', output_dir='dist/VoiceControl/models/small.en')"
           Remove-Item -Recurse -Force dist/VoiceControl/models/small.en/.cache -ErrorAction SilentlyContinue
           Copy-Item server.example.ini, LICENSE, README.md, README.en.md dist/VoiceControl
+          python licenses/collect.py dist/VoiceControl
+          if ($LASTEXITCODE) { exit 1 }
 
       # A Windows voice speaks the calls, so this also checks the real recognition.
       - name: Record test calls
@@ -85,5 +92,5 @@ jobs:
             ForEach-Object { gh release delete $_ --yes }
           gh release create "exe-${{ github.run_number }}" VoiceControl-windows.zip --draft --target ${{ github.sha }} `
             --title "VoiceControl for Windows, build ${{ github.run_number }}" `
-            --notes "Unpack, copy server.example.ini to server.ini, fill it in and start VoiceControl.exe. Python is not needed. The EXE is not signed."
+            --notes "Unpack, copy server.example.ini to server.ini, fill it in and start VoiceControl.exe. Python is not needed. The EXE is not signed. It contains third-party software, see licenses/THIRD-PARTY.md in the package for licenses and source code."
           if ($LASTEXITCODE) { exit 1 }
