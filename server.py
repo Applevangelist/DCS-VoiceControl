@@ -55,10 +55,17 @@ def load_settings(path):
         found = found or bool(env.get(name))
     if not found:
         raise SystemExit(f"{path.name}: set blue_password, red_password or both.")
+    try:
+        port, info_port = voice.getint("port", 10310), voice.getint("info_port", 10311)
+    except ValueError:
+        raise SystemExit(f"{path.name}: port and info_port must be numbers.") from None
+    if port == info_port or not all(1024 <= p <= 65535 for p in (port, info_port)):
+        raise SystemExit(f"{path.name}: port and info_port must differ, from 1024 to 65535.")
     command = [sys.executable, str(HERE / "dcs_voice.py"),
                "--srs", voice.get("srs", "127.0.0.1:5002"),
                "--model", voice.get("model", "small.en"),
-               "--threads", str(voice.getint("threads", 4))]
+               "--threads", str(voice.getint("threads", 4)),
+               "--port", str(port), "--info-port", str(info_port)]
     return command, env, max(1, voice.getint("log_days", 7))
 
 

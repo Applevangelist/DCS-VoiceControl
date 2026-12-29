@@ -35,6 +35,7 @@ VoiceControl.lua -> JSON per UDP 127.0.0.1:10311 -> Bot (Kanäle und Spieler, al
 
 - Empfangenen Text nie als Code ausführen (kein `loadstring`). Nur Befehle aus der festen Tabelle.
 - Beide UDP-Ports nur auf 127.0.0.1. Bot und DCS laufen auf derselben Maschine.
+- Die Standardports 10310 und 10311 stehen auch in der MOOSE-Klasse. Nur an beiden Stellen zusammen ändern. `server.ini` setzt `port` und `info_port`.
 - Die Mission nie blockieren: Sockets mit `settimeout(0)`, Erkennung immer außerhalb von DCS.
 - Die Frequenz bestimmt die Stelle, nicht der gesprochene Name. Kanäle sind eindeutig, sonst Warnung in `dcs.log`.
 - Den Sprecher bestimmt SRS, nicht das gesprochene Callsign. SRS nutzt die Laufzeit-ID (`Unit.getObjectID`), nicht die Unit-ID der Mission. Der Name ist nur Reserve.

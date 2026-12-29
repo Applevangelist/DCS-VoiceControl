@@ -56,8 +56,17 @@ In einer leeren Mission zum Ausprobieren: `TestAwacs.lua` statt der eigenen `voi
 ## Dauerbetrieb auf dem Server
 
 1. `server.example.ini` nach `server.ini` kopieren und die SRS-Passwörter eintragen. Sie stehen dort im Klartext, die Datei bleibt lokal.
-2. `start_server.bat` starten. Endet der Bot, startet er nach 5 bis 60 Sekunden neu. Beenden mit Strg+C.
-3. Logs liegen in `logs/`, pro Tag eine Datei. Sie enthalten Spielernamen und erkannten Text und werden nach `log_days` Tagen gelöscht.
+2. Die Ports in `server.ini` müssen zur Mission passen, vor `voice:Start()`:
+
+   ```lua
+   voice = VOICECONTROL:New(15310)
+   voice.infoport = 15311
+   ```
+
+   Beide sind nur lokal (127.0.0.1) und brauchen keine Freigabe in der Firewall. Ohne Angabe gelten 10310 und 10311.
+   Auf Servern mit mehreren DCS-Instanzen sind die oft belegt.
+3. `start_server.bat` starten. Endet der Bot, startet er nach 5 bis 60 Sekunden neu. Beenden mit Strg+C.
+4. Logs liegen in `logs/`, pro Tag eine Datei. Sie enthalten Spielernamen und erkannten Text und werden nach `log_days` Tagen gelöscht.
 
 Automatisch bei der Anmeldung starten (Pfad anpassen, ohne Leerzeichen, einmalig ausführen):
 

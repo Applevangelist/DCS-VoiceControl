@@ -367,7 +367,11 @@ class SrsBridge:
         self.ignored = set()             # speakers already reported as unknown
         self.out = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.info = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        self.info.bind(("127.0.0.1", args.info_port))
+        try:
+            self.info.bind(("127.0.0.1", args.info_port))
+        except OSError as error:
+            raise SystemExit(f"UDP port {args.info_port} is not available, choose another one: "
+                             f"{error}") from None
 
     def on_mission(self, message):
         self.players = set(message.get("players") or [])
@@ -450,6 +454,7 @@ class SrsBridge:
 
     def run(self):
         threading.Thread(target=self.listen_mission, daemon=True).start()
+        print(f"Mission ports: commands {self.args.port}, channels {self.args.info_port}", flush=True)
         print("Waiting for the mission ... Ctrl+C ends.", flush=True)
         while True:
             try:
