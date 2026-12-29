@@ -18,15 +18,7 @@ SRS or microphone -> Whisper (local) -> command -> UDP -> MOOSE
    ```
 
    Only use the lines for objects that exist in your mission.
-3. Install the Python packages. In the command prompt (cmd) in the project folder, once:
-
-   ```
-   py -m venv .venv
-   .venv\Scripts\activate
-   pip install faster-whisper sounddevice pynput rapidfuzz numpy
-   ```
-
-   The `python` commands below need the activated environment. In a new window, run `.venv\Scripts\activate` again first.
+3. `pip install faster-whisper sounddevice pynput rapidfuzz numpy`
 
 ## Test
 
@@ -63,9 +55,21 @@ To try it in an empty mission, load `TestAwacs.lua` instead of your own `voice` 
 
 ## Running it on a server
 
+**Without Python:** Unpack `VoiceControl-windows.zip` from the [releases](https://github.com/Applevangelist/DCS-VoiceControl/releases). It contains the model `small.en` and needs no internet.
+Then continue as below, but with `VoiceControl.exe` instead of `start_server.bat`. The EXE is not signed, Windows shows a warning on the first start.
+
 1. Copy `server.example.ini` to `server.ini` and enter the SRS passwords. They are stored there in plain text, the file stays local.
-2. Start `start_server.bat`. It uses the environment `.venv` by itself if there is one, otherwise the normal Python. The packages must be installed there (see Setup), the server does not need `sounddevice` and `pynput`. If the bot ends, it restarts after 5 to 60 seconds. Stop it with Ctrl+C.
-3. The logs are in `logs/`, one file per day. They contain player names and recognised text and are deleted after `log_days` days.
+2. The ports in `server.ini` have to match the mission, before `voice:Start()`:
+
+   ```lua
+   voice = VOICECONTROL:New(15310)
+   voice.infoport = 15311
+   ```
+
+   Both are only used locally (127.0.0.1) and do not have to be opened in the firewall. The defaults are 10310 and 10311.
+   They are often taken on servers with several DCS instances.
+3. Start `start_server.bat`. If the bot ends, it restarts after 5 to 60 seconds. Stop it with Ctrl+C.
+4. The logs are in `logs/`, one file per day. They contain player names and recognised text and are deleted after `log_days` days.
 
 To start it automatically at logon (adjust the path, no spaces, run once):
 
@@ -96,8 +100,6 @@ Commit, unable and abort only work with `PlayerCapAssignment`, the VID calls onl
 ## Troubleshooting
 
 Search for `VOICECONTROL` in `dcs.log`.
-
-`ModuleNotFoundError: No module named ...`: The packages are missing in the Python that is used, usually in an empty `.venv`. Run step 3 of the setup.
 
 ## License
 

@@ -1,0 +1,89 @@
+name: Windows EXE
+
+on:
+  push:
+    branches: [main]
+    paths: ['*.py', 'server.example.ini', 'tests/*.py', '.github/workflows/exe.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write   # for the draft release
+
+concurrency:
+  group: exe
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      - name: Install
+        run: pip install faster-whisper rapidfuzz numpy pyinstaller pytest lupa
+
+      - name: Unit tests
+        run: python -m pytest tests
+
+      - name: Build
+        run: >
+          pyinstaller --noconfirm --console --name VoiceControl
+          --hidden-import dcs_voice --hidden-import srs_client
+          --collect-data faster_whisper --collect-all ctranslate2 --collect-all av
+          --exclude-module sounddevice --exclude-module pynput --exclude-module tkinter
+          server.py
+
+      - name: Add model, settings and license
+        run: |
+          python -c "from faster_whisper import download_model; download_model('small.en', output_dir='dist/VoiceControl/models/small.en')"
+          Remove-Item -Recurse -Force dist/VoiceControl/models/small.en/.cache -ErrorAction SilentlyContinue
+          Copy-Item server.example.ini, LICENSE, README.md, README.en.md dist/VoiceControl
+
+      # A Windows voice speaks the calls, so this also checks the real recognition.
+      - name: Record test calls
+        run: |
+          Add-Type -AssemblyName System.Speech
+          New-Item -ItemType Directory speech | Out-Null
+          $format = New-Object System.Speech.AudioFormat.SpeechAudioFormatInfo(16000, 'Sixteen', 'Mono')
+          $calls = [ordered]@{
+            '01-AWACS-BOGEY_DOPE' = 'Darkstar, Enfield one one, bogey dope'
+            '02-AWACS-PICTURE'    = 'Darkstar, Enfield one one, request picture'
+            '03-ATC-TAXI'         = 'Batumi Ground, Enfield one one, request taxi'
+          }
+          foreach ($name in $calls.Keys) {
+            $voice = New-Object System.Speech.Synthesis.SpeechSynthesizer
+            $voice.SetOutputToWaveFile("$PWD\speech\$name.wav", $format)
+            $voice.Speak($calls[$name])
+            $voice.Dispose()
+          }
+
+      - name: Test the EXE
+        env:
+          VOICE_EXE: dist\VoiceControl\VoiceControl.exe
+          VOICE_SPEECH: speech
+        run: python -m pytest -s tests/test_exe.py
+
+      - name: Pack
+        run: |
+          Remove-Item -Recurse -Force dist/VoiceControl/logs, dist/VoiceControl/server.ini -ErrorAction SilentlyContinue
+          7z a -tzip VoiceControl-windows.zip ./dist/VoiceControl
+          (Get-Item VoiceControl-windows.zip).Length / 1MB
+
+      # Only people with write access see a draft. Publish it by hand.
+      - name: Draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release list --json tagName,isDraft --jq '.[] | select(.isDraft and (.tagName | startswith("exe-"))) | .tagName' |
+            ForEach-Object { gh release delete $_ --yes }
+          gh release create "exe-${{ github.run_number }}" VoiceControl-windows.zip --draft --target ${{ github.sha }} `
+            --title "VoiceControl for Windows, build ${{ github.run_number }}" `
+            --notes "Unpack, copy server.example.ini to server.ini, fill it in and start VoiceControl.exe. Python is not needed. The EXE is not signed."
+          if ($LASTEXITCODE) { exit 1 }

@@ -5,3 +5,7 @@ recordings/
 server.ini
 logs/
 .pytest_cache/
+build/
+dist/
+models/
+*.spec

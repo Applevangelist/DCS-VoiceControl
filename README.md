@@ -18,15 +18,7 @@ SRS oder Mikrofon -> Whisper (lokal) -> Befehl -> UDP -> MOOSE
    ```
 
    Nur die Zeilen für Objekte übernehmen, die es in der Mission gibt.
-3. Python-Pakete installieren. In der Eingabeaufforderung (cmd) im Projektordner, einmalig:
-
-   ```
-   py -m venv .venv
-   .venv\Scripts\activate
-   pip install faster-whisper sounddevice pynput rapidfuzz numpy
-   ```
-
-   Die `python`-Befehle unten gehen nur mit aktivierter Umgebung, in einem neuen Fenster also zuerst wieder `.venv\Scripts\activate`.
+3. `pip install faster-whisper sounddevice pynput rapidfuzz numpy`
 
 ## Test
 
@@ -63,9 +55,21 @@ In einer leeren Mission zum Ausprobieren: `TestAwacs.lua` statt der eigenen `voi
 
 ## Dauerbetrieb auf dem Server
 
+**Ohne Python:** `VoiceControl-windows.zip` aus den [Releases](https://github.com/Applevangelist/DCS-VoiceControl/releases) entpacken. Das Modell `small.en` liegt bei, Internet braucht es nicht.
+Dann wie unten, nur mit `VoiceControl.exe` statt `start_server.bat`. Die EXE ist nicht signiert, Windows warnt beim ersten Start.
+
 1. `server.example.ini` nach `server.ini` kopieren und die SRS-Passwörter eintragen. Sie stehen dort im Klartext, die Datei bleibt lokal.
-2. `start_server.bat` starten. Die Datei nimmt die Umgebung `.venv` von selbst, wenn es sie gibt, sonst das normale Python. Die Pakete müssen dort installiert sein (siehe Einrichtung), `sounddevice` und `pynput` braucht der Server nicht. Endet der Bot, startet er nach 5 bis 60 Sekunden neu. Beenden mit Strg+C.
-3. Logs liegen in `logs/`, pro Tag eine Datei. Sie enthalten Spielernamen und erkannten Text und werden nach `log_days` Tagen gelöscht.
+2. Die Ports in `server.ini` müssen zur Mission passen, vor `voice:Start()`:
+
+   ```lua
+   voice = VOICECONTROL:New(15310)
+   voice.infoport = 15311
+   ```
+
+   Beide sind nur lokal (127.0.0.1) und brauchen keine Freigabe in der Firewall. Ohne Angabe gelten 10310 und 10311.
+   Auf Servern mit mehreren DCS-Instanzen sind die oft belegt.
+3. `start_server.bat` starten. Endet der Bot, startet er nach 5 bis 60 Sekunden neu. Beenden mit Strg+C.
+4. Logs liegen in `logs/`, pro Tag eine Datei. Sie enthalten Spielernamen und erkannten Text und werden nach `log_days` Tagen gelöscht.
 
 Automatisch bei der Anmeldung starten (Pfad anpassen, ohne Leerzeichen, einmalig ausführen):
 
@@ -96,8 +100,6 @@ Commit, Unable und Abort gehen nur mit `PlayerCapAssignment`, die VID-Meldungen 
 ## Fehlersuche
 
 In `dcs.log` nach `VOICECONTROL` suchen.
-
-`ModuleNotFoundError: No module named ...`: Die Pakete fehlen in dem Python, das benutzt wird, meist in einer leeren `.venv`. Schritt 3 der Einrichtung ausführen.
 
 ## Lizenz
 

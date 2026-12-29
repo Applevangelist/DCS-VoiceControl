@@ -39,6 +39,7 @@ class Server:
     def udp(s):
         while True:
             try:d,a=s.u.recvfrom(4096)
+            except ConnectionResetError:continue   # Windows: a client is gone
             except OSError:return
             if getattr(s,'stop',0): return
             g=d[-22:].decode()
@@ -49,8 +50,13 @@ class Server:
             for h,o in list(s.cl.items()):
                 if h!=g and h in s.ep and (not s.sec or o["Coalition"]==me["Coalition"]) and any(abs(r["freq"]-f)<500 and r["modulation"]==m!=3 for r in o["RadioInfo"]["radios"] for f,m,e in p["radios"]): s.u.sendto(d,s.ep[h])
     def close(s):
-        s.t.shutdown(2); s.t.close(); s.stop=1; s.u.sendto(b'x',('127.0.0.1',s.port)); time.sleep(.1); s.u.close()
-        for k in list(s.co.values()): k.shutdown(2); k.close()
+        try: s.t.shutdown(2)
+        except OSError: pass   # Windows: a listening socket cannot be shut down
+        s.t.close(); s.stop=1; s.u.sendto(b'x',('127.0.0.1',s.port)); time.sleep(.1); s.u.close()
+        for k in list(s.co.values()):
+            try: k.shutdown(2)
+            except OSError: pass
+            k.close()
 PL={}
 def tone(hz,sec):
     e=av.CodecContext.create("libopus","w"); e.sample_rate=16000; e.layout="mono"; e.format="s16"; e.options={"application":"voip","frame_duration":"40"}

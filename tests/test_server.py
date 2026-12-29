@@ -9,7 +9,16 @@ def test_settings(tmp_path,monkeypatch):
     with pytest.raises(SystemExit,match="set blue"): server.load_settings(f)
     f.write_bytes(b"\xef\xbb\xbf"+f.read_bytes().replace(b"blue_password =",b"blue_password = a%b;#c"))
     c,e,d=server.load_settings(f); assert e["SRS_BLUE_PASSWORD"]=="a%b;#c" and "SRS_RED_PASSWORD" not in e and d==7 and "a%b" not in " ".join(c)
-    import dcs_voice,argparse; assert c[2:]==["--srs","127.0.0.1:5002","--model","small.en","--threads","4"]
+    import dcs_voice,argparse; assert c[2:]==["--srs","127.0.0.1:5002","--model","small.en","--threads","4","--port","15310","--info-port","15311"]
+    t=f.read_bytes(); f.write_bytes(t.replace(b"\nport = 15310",b"").replace(b"\ninfo_port = 15311",b"")); assert server.load_settings(f)[0][8:]==["--port","10310","--info-port","10311"]
+    for bad in (b"port = 15311",b"port = abc",b"port = 80"):
+        f.write_bytes(t.replace(b"\nport = 15310",b"\n"+bad))
+        with pytest.raises(SystemExit,match="port"): server.load_settings(f)
+def test_port_in_use():
+    import socket,argparse,dcs_voice
+    s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM); s.bind(("127.0.0.1",0)); p=s.getsockname()[1]
+    with pytest.raises(SystemExit,match="not available"): dcs_voice.SrsBridge(argparse.Namespace(info_port=p),{2:"x"},None)
+    s.close()
 @pytest.mark.skipif(os.name=="nt",reason="uses SIGINT")
 def test_run(tmp_path):
     shutil.copy(D/"server.py",tmp_path); (tmp_path/"server.ini").write_text("[voice]\nblue_password=x\n")
