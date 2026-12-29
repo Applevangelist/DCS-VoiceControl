@@ -73,6 +73,15 @@ Noch nicht in echt getestet:
 3. Klären: Die Clientliste im SRS-Server zeigte den Bot als Spectator, obwohl die Anmeldung als Blau bestätigt war.
 4. Ideen: "Say again" gesprochen über SRS, PLAYERTASK als weitere Stelle.
 
+Geplant, erst nach dem Test mit einer Instanz auf dem Server:
+
+5. Ein Bot für mehrere Server. Auf dem JGF-Server laufen 7 DCS-Instanzen, jede mit eigenem SRS-Server (eigene IP und eigener Port).
+   Whisper nur einmal laden, `server.ini` mit einem Abschnitt pro Server, eine gemeinsame Warteschlange. Vorher anhand der Logs prüfen, ob die Verzögerung reicht.
+6. Nur ein fester Port pro Instanz statt zwei. Der Bot meldet sich regelmäßig bei der Mission, sie schickt Kanäle und Spieler an den Absender zurück.
+   Damit entfällt `infoport`. Betrifft auch die MOOSE-Klasse. Zusammen mit Punkt 5 umsetzen.
+7. Paket wie HoundTTS: `Mods\Services\VoiceControl` mit EXE und Modell, Einstellungen in `Config`, ein Hook startet den Bot mit DCS.
+   Die Erkennung bleibt ein eigener Prozess, keine DLL in DCS: Ein Absturz soll nicht den Server beenden, und die Priorität bleibt unter der von DCS.
+
 ## Tests
 
 ```
