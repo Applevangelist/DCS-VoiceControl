@@ -18,7 +18,15 @@ SRS oder Mikrofon -> Whisper (lokal) -> Befehl -> UDP -> MOOSE
    ```
 
    Nur die Zeilen für Objekte übernehmen, die es in der Mission gibt.
-3. `pip install faster-whisper sounddevice pynput rapidfuzz numpy`
+3. Python-Pakete installieren. In der Eingabeaufforderung (cmd) im Projektordner, einmalig:
+
+   ```
+   py -m venv .venv
+   .venv\Scripts\activate
+   pip install faster-whisper sounddevice pynput rapidfuzz numpy
+   ```
+
+   Die `python`-Befehle unten gehen nur mit aktivierter Umgebung, in einem neuen Fenster also zuerst wieder `.venv\Scripts\activate`.
 
 ## Test
 
@@ -56,7 +64,7 @@ In einer leeren Mission zum Ausprobieren: `TestAwacs.lua` statt der eigenen `voi
 ## Dauerbetrieb auf dem Server
 
 1. `server.example.ini` nach `server.ini` kopieren und die SRS-Passwörter eintragen. Sie stehen dort im Klartext, die Datei bleibt lokal.
-2. `start_server.bat` starten. Endet der Bot, startet er nach 5 bis 60 Sekunden neu. Beenden mit Strg+C.
+2. `start_server.bat` starten. Die Datei nimmt die Umgebung `.venv` von selbst, wenn es sie gibt, sonst das normale Python. Die Pakete müssen dort installiert sein (siehe Einrichtung), `sounddevice` und `pynput` braucht der Server nicht. Endet der Bot, startet er nach 5 bis 60 Sekunden neu. Beenden mit Strg+C.
 3. Logs liegen in `logs/`, pro Tag eine Datei. Sie enthalten Spielernamen und erkannten Text und werden nach `log_days` Tagen gelöscht.
 
 Automatisch bei der Anmeldung starten (Pfad anpassen, ohne Leerzeichen, einmalig ausführen):
@@ -88,6 +96,8 @@ Commit, Unable und Abort gehen nur mit `PlayerCapAssignment`, die VID-Meldungen 
 ## Fehlersuche
 
 In `dcs.log` nach `VOICECONTROL` suchen.
+
+`ModuleNotFoundError: No module named ...`: Die Pakete fehlen in dem Python, das benutzt wird, meist in einer leeren `.venv`. Schritt 3 der Einrichtung ausführen.
 
 ## Lizenz
 
