@@ -28,11 +28,12 @@ jobs:
 
       # licenses/THIRD-PARTY.md is written for these versions of av and ctranslate2.
       # The NVIDIA library is proprietary and not needed, the EXE only uses the CPU.
+      # Do not import ctranslate2 to find it: that loads the DLL, and Windows cannot delete it then.
       - name: Install
         run: |
           pip install faster-whisper av==17.1.0 ctranslate2==4.9.5 rapidfuzz numpy pyinstaller pytest lupa
           if ($LASTEXITCODE) { exit 1 }
-          python -c "import ctranslate2, pathlib; [p.unlink() for p in pathlib.Path(ctranslate2.__file__).parent.glob('cudnn*.dll')]"
+          python -c "import importlib.util as u, pathlib; [p.unlink() for p in pathlib.Path(u.find_spec('ctranslate2').origin).parent.glob('cudnn*.dll')]"
 
       - name: Unit tests
         run: python -m pytest tests
