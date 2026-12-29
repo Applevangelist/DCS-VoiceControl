@@ -16,8 +16,9 @@ VoiceControl.lua -> JSON per UDP 127.0.0.1:10311 -> Bot (Kanäle und Spieler, al
 - `dcs_voice.py`: Phrasen, Parser, Whisper, SRS-Brücke. Modi: `--srs`, Mikrofon, `--text`, `--test`, `--replay`, dazu `--debug`.
 - `srs_client.py`: SRS-Client, der nur zuhört.
 - `server.py`, `start_server.bat`, `server.example.ini`: Dauerbetrieb mit Neustart und Tageslog.
+- `.github/workflows/exe.yml`: baut `VoiceControl.exe` (`server.py` samt Bot, PyInstaller) unter Windows, testet sie mit echter Sprache und Whisper und legt sie als Release-Entwurf ab.
 - `TestAwacs.lua`: AWACS-Attrappe für eine leere Mission (251.000 MHz AM, Blau).
-- `tests/`: laufen ohne DCS, SRS und Whisper gegen nachgebaute Gegenstellen.
+- `tests/`: laufen ohne DCS, SRS und Whisper gegen nachgebaute Gegenstellen. `test_exe.py` läuft nur mit `VOICE_EXE`.
 
 ## Nachrichten
 
@@ -75,12 +76,13 @@ Noch nicht in echt getestet:
 
 Geplant, erst nach dem Test mit einer Instanz auf dem Server:
 
-5. Ein Bot für mehrere Server. Auf dem JGF-Server laufen 7 DCS-Instanzen, jede mit eigenem SRS-Server (eigene IP und eigener Port).
+5. Ein Bot für mehrere Server. Mehrere DCS-Instanzen auf einem Rechner, jede mit eigenem SRS-Server (eigene IP und eigener Port).
    Whisper nur einmal laden, `server.ini` mit einem Abschnitt pro Server, eine gemeinsame Warteschlange. Vorher anhand der Logs prüfen, ob die Verzögerung reicht.
 6. Nur ein fester Port pro Instanz statt zwei. Der Bot meldet sich regelmäßig bei der Mission, sie schickt Kanäle und Spieler an den Absender zurück.
    Damit entfällt `infoport`. Betrifft auch die MOOSE-Klasse. Zusammen mit Punkt 5 umsetzen.
-7. Paket wie HoundTTS: `Mods\Services\VoiceControl` mit EXE und Modell, Einstellungen in `Config`, ein Hook startet den Bot mit DCS.
-   Die Erkennung bleibt ein eigener Prozess, keine DLL in DCS: Ein Absturz soll nicht den Server beenden, und die Priorität bleibt unter der von DCS.
+
+Bewusst nicht: ein DCS-Plugin mit Hook oder DLL. Die Klasse kommt mit MOOSE, geredet wird über UDP, und gestartet wird der Bot über die Windows-Aufgabenplanung.
+Die Erkennung bleibt ein eigener Prozess: Ein Absturz soll nicht den Server beenden, und die Priorität bleibt unter der von DCS.
 
 ## Tests
 

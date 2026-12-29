@@ -55,6 +55,9 @@ To try it in an empty mission, load `TestAwacs.lua` instead of your own `voice` 
 
 ## Running it on a server
 
+**Without Python:** Unpack `VoiceControl-windows.zip` from the [releases](https://github.com/Applevangelist/DCS-VoiceControl/releases). It contains the model `small.en` and needs no internet.
+Then continue as below, but with `VoiceControl.exe` instead of `start_server.bat`. The EXE is not signed, Windows shows a warning on the first start.
+
 1. Copy `server.example.ini` to `server.ini` and enter the SRS passwords. They are stored there in plain text, the file stays local.
 2. The ports in `server.ini` have to match the mission, before `voice:Start()`:
 

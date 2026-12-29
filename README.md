@@ -55,6 +55,9 @@ In einer leeren Mission zum Ausprobieren: `TestAwacs.lua` statt der eigenen `voi
 
 ## Dauerbetrieb auf dem Server
 
+**Ohne Python:** `VoiceControl-windows.zip` aus den [Releases](https://github.com/Applevangelist/DCS-VoiceControl/releases) entpacken. Das Modell `small.en` liegt bei, Internet braucht es nicht.
+Dann wie unten, nur mit `VoiceControl.exe` statt `start_server.bat`. Die EXE ist nicht signiert, Windows warnt beim ersten Start.
+
 1. `server.example.ini` nach `server.ini` kopieren und die SRS-Passwörter eintragen. Sie stehen dort im Klartext, die Datei bleibt lokal.
 2. Die Ports in `server.ini` müssen zur Mission passen, vor `voice:Start()`:
 
