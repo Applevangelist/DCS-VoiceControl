@@ -155,3 +155,16 @@ Commit, unable and abort only work with `PlayerCapAssignment`, the VID calls onl
 Copyright (C) 2026 Applevangelist. GNU General Public License v3, like MOOSE, see `LICENSE`. No warranty.
 This project contains no SRS code. The Python packages have their own licenses and are installed separately.
 Only `VoiceControl.exe` includes them, together with Whisper, Opus and other software. Licenses and source code: [licenses/THIRD-PARTY.md](licenses/THIRD-PARTY.md).
+
+The EXE contains some Intel and Microsoft libraries whose source code is not open. This permission is added to the GPL, so that everybody
+may still pass it on:
+
+> Additional permission under GNU GPL version 3 section 7
+>
+> If you modify this Program, or any covered work, by linking or combining it with the Intel oneAPI Math Kernel Library (oneMKL),
+> the Intel OpenMP Runtime Library or the Microsoft Visual C++ and Universal C Runtime (or a modified version of those libraries),
+> containing parts covered by the license terms of those libraries, the licensors of this Program grant you additional permission
+> to convey the resulting work. The Corresponding Source for a non-source form of such a combination does not need to include
+> the source code of those libraries.
+
+The GPL applies unchanged to everything else. If you modify the program, you may leave out this permission in your version.

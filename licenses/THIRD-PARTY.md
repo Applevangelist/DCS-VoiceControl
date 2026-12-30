@@ -1,6 +1,7 @@
 # Third-party software in VoiceControl.exe
 
-DCS-VoiceControl itself is under the GNU General Public License v3, see `LICENSE`. The Windows package also contains the software below,
+DCS-VoiceControl itself is under the GNU General Public License v3, see `LICENSE`, with an additional permission for the closed Intel and
+Microsoft libraries below, see the section "License" in `README.en.md`. The Windows package also contains the software below,
 each under its own license. The Python source does not contain any of it. The texts are in this folder.
 In the Windows package, `python-packages` has the texts of all Python packages used for the build.
 

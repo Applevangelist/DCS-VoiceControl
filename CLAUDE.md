@@ -21,6 +21,8 @@ VoiceControl.lua -> JSON per UDP 127.0.0.1:10311 -> Bot (Kanäle und Spieler, al
   `av` und `ctranslate2` sind deshalb auf feste Versionen gesetzt.
 - Die EXE enthält kein FFmpeg (x264 und x265 stehen unter GPL und vertragen sich nicht mit den Intel-Bibliotheken in `ctranslate2`).
   Aus dem Paket `av` kommt nur die Opus-DLL als `opus.dll` mit, `srs_client.py` ruft sie direkt auf. Ohne die Datei (Python-Weg) dekodiert PyAV.
+- Für die geschlossenen Bibliotheken von Intel und Microsoft in der EXE steht in beiden READMEs eine Zusatzerlaubnis nach Abschnitt 7 der GPLv3.
+  Fremden GPL-Code deshalb nicht ins Paket nehmen, für den kann sie nicht gelten.
 - `TestAwacs.lua`: AWACS-Attrappe für eine leere Mission (251.000 MHz AM, Blau).
 - `tests/`: laufen ohne DCS, SRS und Whisper gegen nachgebaute Gegenstellen. `test_exe.py` läuft nur mit `VOICE_EXE`.
 
