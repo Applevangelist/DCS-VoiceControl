@@ -12,7 +12,7 @@ Es gibt den Bot als fertige `VoiceControl.exe` und als Python-Skript. Die Erkenn
 |---|---|---|
 | Geeignet für | Server und eigene Missionen mit SRS | dasselbe, dazu Mikrofon ohne SRS, Testen, eigene Phrasen |
 | Voraussetzung | Windows, sonst nichts | Python 3.12 oder neuer und einige Pakete |
-| Größe | entpackt etwa 750 MB, Modell liegt bei | klein, lädt Pakete und Modell beim ersten Mal herunter |
+| Größe | entpackt etwa 670 MB, Modell liegt bei | klein, lädt Pakete und Modell beim ersten Mal herunter |
 | Einstellungen | `server.ini` | `server.ini` oder Befehlszeile |
 
 Wer nur funken will, nimmt die EXE. In beiden Fällen läuft der Bot auf demselben PC wie DCS bzw. der DCS-Server.
@@ -154,4 +154,4 @@ Commit, Unable und Abort gehen nur mit `PlayerCapAssignment`, die VID-Meldungen 
 
 Copyright (C) 2026 Applevangelist. GNU General Public License v3, wie MOOSE, siehe `LICENSE`. Ohne Gewähr.
 Das Projekt enthält keinen Code von SRS. Die Python-Pakete haben ihre eigenen Lizenzen und werden getrennt installiert.
-Nur `VoiceControl.exe` bringt sie mit, dazu FFmpeg, Whisper und weitere Software. Lizenzen und Quellcode: [licenses/THIRD-PARTY.md](licenses/THIRD-PARTY.md).
+Nur `VoiceControl.exe` bringt sie mit, dazu Whisper, Opus und weitere Software. Lizenzen und Quellcode: [licenses/THIRD-PARTY.md](licenses/THIRD-PARTY.md).

@@ -2,6 +2,7 @@
 
 Written from PROTOCOL.md in the SRS repository. Contains no SRS code.
 """
+import ctypes
 import json
 import secrets
 import socket
@@ -9,6 +10,7 @@ import string
 import struct
 import threading
 import time
+from pathlib import Path
 
 AM, FM, DISABLED = 0, 1, 3
 MSG_UPDATE, MSG_PING, MSG_SYNC, MSG_RADIO_UPDATE = 0, 1, 2, 3
@@ -53,8 +55,44 @@ def parse_voice(data):
             "number": number, "hops": hops, "origin": origin}
 
 
+OPUS_DLL = Path(__file__).with_name("opus.dll")   # only in the EXE, which has no PyAV
+
+
 def decode_opus(frames):
-    """Decode raw Opus packets to 16 kHz mono float32. Uses PyAV (comes with faster-whisper)."""
+    """Decode raw Opus packets to 16 kHz mono float32."""
+    return decode_libopus(frames, OPUS_DLL) if OPUS_DLL.exists() else decode_pyav(frames)
+
+
+def decode_libopus(frames, dll):
+    """Uses the Opus library directly."""
+    import numpy as np
+    opus = ctypes.CDLL(str(Path(dll).resolve()))
+    opus.opus_decoder_create.restype = ctypes.c_void_p
+    opus.opus_decoder_create.argtypes = [ctypes.c_int32, ctypes.c_int, ctypes.POINTER(ctypes.c_int)]
+    opus.opus_decoder_destroy.restype = None
+    opus.opus_decoder_destroy.argtypes = [ctypes.c_void_p]
+    opus.opus_decode_float.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_int32,
+                                       ctypes.POINTER(ctypes.c_float), ctypes.c_int, ctypes.c_int]
+    error = ctypes.c_int()
+    decoder = opus.opus_decoder_create(16000, 1, ctypes.byref(error))
+    if error.value or not decoder:
+        raise RuntimeError(f"Opus error {error.value}")
+    out = []
+    size = 1920  # 120 ms, the longest packet possible
+    buffer = (ctypes.c_float * size)()
+    try:
+        for frame in frames:
+            # An empty packet means "lost" to Opus, it would make up sound for it.
+            count = opus.opus_decode_float(decoder, frame, len(frame), buffer, size, 0) if frame else 0
+            if count > 0:  # negative: one broken frame must not lose the whole call
+                out.append(np.ctypeslib.as_array(buffer)[:count].copy())
+    finally:
+        opus.opus_decoder_destroy(decoder)
+    return np.concatenate(out) if out else np.zeros(0, "float32")
+
+
+def decode_pyav(frames):
+    """Uses PyAV (comes with faster-whisper)."""
     import av
     import numpy as np
     codec = av.CodecContext.create("opus", "r")

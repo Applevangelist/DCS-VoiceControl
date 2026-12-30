@@ -81,6 +81,12 @@ def test_opus():
     a=c.decode_opus(tone(440,2)); assert abs(len(a)-32000)<700 and a.dtype=="float32"
     assert abs(np.fft.rfftfreq(len(a),1/16000)[np.abs(np.fft.rfft(a)).argmax()]-440)<3 and .3<a.max()<.45
     assert len(c.decode_opus([b"\xff\x00garbage"]))==0 or True; assert len(c.decode_opus([]))==0
+def test_libopus():
+    """The way of the EXE: Opus library without PyAV."""
+    dll=next(iter(glob.glob(os.path.join(os.path.dirname(os.path.dirname(av.__file__)),"av.libs","libopus-*.dll"))),None)
+    if not dll: pytest.skip("no Opus DLL")
+    f=tone(440,2); a=c.decode_pyav(f); b=c.decode_libopus(f,dll); assert len(a)==len(b)==32000 and b.dtype=="float32" and abs(a-b).max()<.01
+    assert len(c.decode_libopus(f[:9]+[b"",b"\xff\x00garbage",b"\xff"*300]+f[9:],dll))==32000; assert len(c.decode_libopus([],dll))==0
 def test_parse(): 
     for d in (b"",b"x"*72,b"\0"*73,b"\xff"*200): assert c.parse_voice(d) is None
 WORDS={300:"Darkstar, Enfield, bogey dope",600:"request taxi",900:"radio check",1200:"cleared for takeoff",1500:"blah blub"}

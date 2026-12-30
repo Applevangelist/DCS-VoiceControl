@@ -21,6 +21,7 @@ import statistics
 import sys
 import threading
 import time
+import types
 import wave
 from pathlib import Path
 
@@ -195,6 +196,9 @@ def run_text(sender):
 class Recognizer:
     def __init__(self, args):
         import numpy as np
+        if getattr(sys, "frozen", False):
+            # The EXE has no PyAV (FFmpeg). faster_whisper imports it, but only needs it to read audio files.
+            sys.modules.setdefault("av", types.ModuleType("av"))
         from faster_whisper import WhisperModel
 
         print(f"Loading {args.model} ({args.device}) ...", flush=True)

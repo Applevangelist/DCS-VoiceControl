@@ -15,15 +15,15 @@ HERE = Path(__file__).resolve().parent
 VERSIONS = {"av": "17.1.0", "ctranslate2": "4.9.5"}
 # Libraries of these packages without version and hash.
 LIBRARIES = {
-    "av.libs": {"avcodec", "avdevice", "avfilter", "avformat", "avutil", "swresample", "swscale", "libdav1d",
-                "libgcc_s_seh", "libiconv", "libmp3lame", "libopencore-amrnb", "libopencore-amrwb", "libopus",
-                "libsharpyuv", "libstdc++", "libSvtAv1Enc", "libvpl", "libvpx", "libwebp", "libwebpmux",
-                "libwinpthread", "libx264", "libx265", "zlib1"},
     "ctranslate2": {"ctranslate2", "libiomp5md"},
 }
+# FFmpeg and its codecs (GPL) must not be in the package.
+FORBIDDEN = re.compile(r"^(av|avcodec|avformat|avutil|avfilter|avdevice|swresample|swscale|libx26[45])([-.].*)?$", re.I)
 IS_LICENSE = re.compile(r"(licen[cs]e|copying|notice|authors)", re.I)
 # These packages have no text of their own, see THIRD-PARTY.md.
 COVERED = {"ctranslate2", "tokenizers"}
+# Only needed for the build. Of av, only the Opus library is in the package.
+BUILD_ONLY = {"av"}
 
 
 def check(package):
@@ -34,6 +34,9 @@ def check(package):
         if not found:
             problems.append(f"no libraries in {folder}")
         problems += [f"unknown library {name} in {folder}" for name in sorted(found - known)]
+    if not (package / "_internal" / "opus.dll").is_file():
+        problems.append("opus.dll is missing")
+    problems += [f"{path.name} must not be in the package" for path in (package / "_internal").rglob("*") if FORBIDDEN.match(path.name)]
     if problems:
         raise SystemExit("Update licenses/THIRD-PARTY.md and collect.py: " + ", ".join(problems))
 
@@ -48,6 +51,8 @@ def collect(package):
     missing = []
     for dist in metadata.distributions():
         name, count = dist.metadata["Name"], 0
+        if name.lower() in BUILD_ONLY:
+            continue
         for file in dist.files or []:
             path = Path(dist.locate_file(file))
             # Texts are in the metadata or directly in the folder of the package. Not the ones of code inside other packages.

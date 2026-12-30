@@ -27,6 +27,7 @@ jobs:
           python-version: '3.12'
 
       # licenses/THIRD-PARTY.md is written for these versions of av and ctranslate2.
+      # Only the Opus library of av goes into the EXE, not FFmpeg. The tests need the whole package.
       # The NVIDIA library is proprietary and not needed, the EXE only uses the CPU.
       # Do not import ctranslate2 to find it: that loads the DLL, and Windows cannot delete it then.
       - name: Install
@@ -34,6 +35,9 @@ jobs:
           pip install faster-whisper av==17.1.0 ctranslate2==4.9.5 rapidfuzz numpy pyinstaller pytest lupa
           if ($LASTEXITCODE) { exit 1 }
           python -c "import importlib.util as u, pathlib; [p.unlink() for p in pathlib.Path(u.find_spec('ctranslate2').origin).parent.glob('cudnn*.dll')]"
+          if ($LASTEXITCODE) { exit 1 }
+          python -c "import importlib.util as u, pathlib, shutil; [dll] = (pathlib.Path(u.find_spec('av').origin).parent.parent / 'av.libs').glob('libopus-*.dll'); shutil.copy(dll, 'opus.dll')"
+          if ($LASTEXITCODE) { exit 1 }
 
       - name: Unit tests
         run: python -m pytest tests
@@ -42,8 +46,8 @@ jobs:
         run: >
           pyinstaller --noconfirm --console --name VoiceControl
           --hidden-import dcs_voice --hidden-import srs_client
-          --collect-data faster_whisper --collect-all ctranslate2 --collect-all av
-          --exclude-module sounddevice --exclude-module pynput --exclude-module tkinter
+          --collect-data faster_whisper --collect-all ctranslate2 --add-binary "opus.dll;."
+          --exclude-module av --exclude-module sounddevice --exclude-module pynput --exclude-module tkinter
           server.py
 
       - name: Add model, settings and licenses
