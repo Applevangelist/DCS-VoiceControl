@@ -1,4 +1,4 @@
-# DCS-Sprachsteuerung, Prototyp 0.2
+# DCS-Sprachsteuerung, Prototyp 0.6
 
 Deutsch | [English](README.en.md)
 
