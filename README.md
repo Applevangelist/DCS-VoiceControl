@@ -70,6 +70,21 @@ Alle `python`-Befehle in dieser Anleitung gehen nur mit aktivierter Umgebung, in
 
 Der Name muss genau dem Spielernamen in DCS entsprechen.
 
+## Demomission
+
+[VoiceControl-Demo.miz](https://github.com/Applevangelist/DCS-VoiceControl/raw/main/demo/VoiceControl-Demo.miz) ist eine fertige Mission zum Ausprobieren (Kaukasus, Batumi). MOOSE und das Skript sind enthalten, Mods braucht sie nicht.
+
+1. Mission und SRS wie [oben](#mission-und-srs-vorbereiten-für-beide-varianten) vorbereiten, Schritt 2 entfällt. Die Sprachausgabe von MOOSE über SRS (`MSRS`) muss auf diesem PC eingerichtet sein.
+2. Den Bot starten (Variante A oder B) und die Mission im Mehrspieler hosten, alle Plätze sind Client-Slots.
+3. Einsteigen (F-5E, F-14B, F-16C, F-4E oder F/A-18C), in SRS die Frequenz einstellen und funken:
+
+| Stelle | Frequenz (AM) | Zum Beispiel |
+|---|---|---|
+| Batumi Tower | 261 | "request startup", "request taxi", "ready for departure" |
+| GCI "Magic" | 255 | "checking in", "picture", "bogey dope" |
+| Marshal | 305 | "marking moms", "commencing" |
+| LSO | 264 | "radio check" |
+
 ## server.ini
 
 Gilt für `VoiceControl.exe` und `start_server.bat`.

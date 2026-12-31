@@ -24,6 +24,7 @@ VoiceControl.lua -> JSON per UDP 127.0.0.1:10311 -> Bot (Kanäle und Spieler, al
 - Für die geschlossenen Bibliotheken von Intel und Microsoft in der EXE steht in beiden READMEs eine Zusatzerlaubnis nach Abschnitt 7 der GPLv3.
   Fremden GPL-Code deshalb nicht ins Paket nehmen, für den kann sie nicht gelten.
 - `TestAwacs.lua`: AWACS-Attrappe für eine leere Mission (251.000 MHz AM, Blau).
+- `demo/VoiceControl-Demo.miz`: Demomission mit eingebettetem MOOSE und Skript. Sie enthält eine eigene Kopie der Klasse, bei Änderungen an `VOICECONTROL` neu bauen.
 - `tests/`: laufen ohne DCS, SRS und Whisper gegen nachgebaute Gegenstellen. `test_exe.py` läuft nur mit `VOICE_EXE`.
 
 ## Nachrichten
