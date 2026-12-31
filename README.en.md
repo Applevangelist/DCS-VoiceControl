@@ -2,6 +2,10 @@
 
 [Deutsch](README.md) | English
 
+[![Video: voice control for DCS with MOOSE](https://img.youtube.com/vi/GCiO07MjWJc/hqdefault.jpg)](https://youtu.be/GCiO07MjWJc)
+
+[Watch the video on YouTube](https://youtu.be/GCiO07MjWJc)
+
 SRS or microphone -> Whisper (local) -> command -> UDP -> MOOSE
 
 ## Which option?
