@@ -181,6 +181,10 @@ Commit, unable and abort only work with `PlayerCapAssignment`, the VID calls onl
   - EXE, in the command prompt in its folder: `VoiceControl.exe --bot --srs 127.0.0.1:5002 --model models\small.en --debug`
   - Python: `python dcs_voice.py --srs 127.0.0.1:5002 --debug`
   - With other ports, add `--port 15310 --info-port 15311`
+- `signed in as BLUE`, then `no UDP answer` again and again: port and password are correct, but the answers of SRS on UDP do not arrive.
+  - If SRS runs on the same PC, use `srs = 127.0.0.1:5002` (with your port) in `server.ini`, not the public IP or a domain name.
+  - If you do not hear anything else on SRS either, another program may be using the UDP port: `netstat -ano -p udp | findstr :5002`
+  - Else allow the SRS port in the firewall for UDP as well, not only for TCP, and try without VPN.
 - Python, `ModuleNotFoundError: No module named ...`: The packages are missing in the Python that is used, usually in an empty `.venv`. Run step 2 of option B.
 
 ## License
