@@ -12,7 +12,7 @@ Beispiel: "Batumi Tower, Enfield one one, request taxi". Pro Spruch nur ein Befe
 | "check in", "checking in" | Anmelden |
 | "check out", "checking out" | Abmelden |
 | "picture", "request picture" | Lagebild |
-| "bogey dope" | Nächster Gegner |
+| "bogey dope" | Nächstgelegener Gegner |
 | "declare" | Flugzeug in deiner Nähe bestimmen lassen (Freund oder Feind) |
 | "show task", "say task", "request tasking" | Eigene Aufgabe anzeigen |
 | "awacs info", "say info" | Informationen zum AWACS |
