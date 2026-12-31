@@ -1,4 +1,4 @@
-# DCS voice control, prototype 0.2
+# DCS voice control, prototype 0.6
 
 [Deutsch](README.md) | English
 
