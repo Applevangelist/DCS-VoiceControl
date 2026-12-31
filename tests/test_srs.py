@@ -158,7 +158,7 @@ def test_no_udp_answer(capsys,monkeypatch):
     monkeypatch.setattr(c,"DEAD_SECONDS",.3)
     srv=Server(); srv.stop=1; srv.u.sendto(b"x",("127.0.0.1",srv.port)); time.sleep(.1)   # only TCP is left
     x=c.SRSClient("127.0.0.1",srv.port,2,"b",print).start(); time.sleep(3.5); x.stop(); o=capsys.readouterr().out
-    assert o.count("no UDP answer")>=2 and o.count(f"another program uses UDP port {srv.port},")==1,o   # clients of other tests print as well
+    assert o.count("no UDP answer")>=2 and o.count(f"program uses UDP port {srv.port},")==1 and "SERVER_IP to 0.0.0.0" in o,o   # clients of other tests print as well
     h=c.udp_hint(("203.0.113.5",5009)); assert "srs = 127.0.0.1:5009" in h and "for UDP" in h
 def test_wrong_password(capsys):
     srv=Server(); x=c.SRSClient("127.0.0.1",srv.port,2,"bad",print).start(); time.sleep(.6); x.stop(); assert "BLUE refused" in capsys.readouterr().out

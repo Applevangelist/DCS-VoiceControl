@@ -182,9 +182,13 @@ Commit, Unable und Abort gehen nur mit `PlayerCapAssignment`, die VID-Meldungen 
   - Python: `python dcs_voice.py --srs 127.0.0.1:5002 --debug`
   - Bei anderen Ports zusätzlich `--port 15310 --info-port 15311`
 - `signed in as BLUE`, danach immer wieder `no UDP answer`: Port und Passwort stimmen, aber die Antworten von SRS über UDP kommen nicht an.
+  - Häufigste Ursache: In der `server.cfg` des SRS-Servers steht bei `SERVER_IP` eine feste Adresse. SRS nimmt TCP dann trotzdem überall an, UDP aber nur dort.
+    SRS-Server beenden, `SERVER_IP` auf `0.0.0.0` setzen, neu starten. Die Clients verbinden sich weiter mit der gewohnten Adresse.
   - Läuft SRS auf demselben PC, in `server.ini` `srs = 127.0.0.1:5002` (mit dem eigenen Port) eintragen, nicht die öffentliche IP oder einen Domainnamen.
   - Hört man auch sonst nichts über SRS, benutzt vielleicht ein anderes Programm den UDP-Port: `netstat -ano -p udp | findstr :5002`
   - Sonst den SRS-Port in der Firewall auch für UDP freigeben, nicht nur für TCP, und es ohne VPN versuchen.
+- Der Bot versteht alles, aber man hört keine Antwort: Die Sprachausgabe von MOOSE braucht denselben SRS-Port, `Port` in `Moose_MSRS.lua`.
+  `DCS-SR-ExternalAudio.exe` sendet immer an `127.0.0.1`, auch dafür muss `SERVER_IP` auf `0.0.0.0` stehen.
 - Python, `ModuleNotFoundError: No module named ...`: Die Pakete fehlen in dem Python, das benutzt wird, meist in einer leeren `.venv`. Schritt 2 von Variante B ausführen.
 
 ## Lizenz

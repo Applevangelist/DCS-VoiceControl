@@ -41,12 +41,14 @@ class NoUdpAnswer(OSError):
 
 def udp_hint(address):
     """What to check if UDP does not work. address is (IP of the server, port)."""
+    # The server accepts TCP on all addresses, but UDP only on SERVER_IP.
     host, port = address
     if host.startswith("127.") or host == "::1":
-        return (f"SRS: signed in, but nothing comes back on UDP. Check if another program uses UDP "
-                f"port {port}, and if a firewall or antivirus program blocks UDP.")
+        return (f"SRS: signed in, but nothing comes back on UDP. Set SERVER_IP to 0.0.0.0 in server.cfg "
+                f"of the SRS server and restart it. If it is 0.0.0.0 already, check if another "
+                f"program uses UDP port {port}, or if an antivirus program blocks UDP.")
     return (f"SRS: signed in, but nothing comes back on UDP from {host}. If SRS runs on this PC, "
-            f"use srs = 127.0.0.1:{port}. Else allow port {port} for UDP in the firewall, not "
+            f"use srs = 127.0.0.1:{port} and SERVER_IP 0.0.0.0 in server.cfg of the SRS server. Else allow port {port} for UDP in the firewall, not "
             f"only for TCP, and try without VPN.")
 
 
