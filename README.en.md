@@ -27,6 +27,8 @@ If you just want to talk on the radio, use the EXE. With both options, the bot r
    voice:AddAwacs(myawacs)
    voice:AddFlightControl(myatc)
    voice:AddAirboss(myairboss)
+   voice:AddCtld(myctld)   -- VOICECONTROL 0.4.0 and later
+   voice:AddCsar(mycsar)   -- VOICECONTROL 0.4.0 and later
    voice:Start()
    ```
 
@@ -133,6 +135,16 @@ The frequencies come from the MOOSE objects. If two facilities share a channel, 
 
 To try it in an empty mission, load `TestAwacs.lua` instead of your own `voice` lines (251.000 MHz AM, blue).
 
+### Intercom: CTLD and CSAR
+
+Troops, crates and rescue use the SRS intercom, you need no frequency. The bot (newer than `exe-5`) listens there to everyone who has the F10 menu of CTLD or CSAR.
+
+- Assign a key to **Intercom PTT** in the SRS client. It always uses the intercom, no matter which radio is selected.
+- Say "crew" or "chief" before every command, e.g. "Chief, drop troops". Everything else is ignored, and there is no "Say again?" here.
+- Keep the hover for 2 to 3 seconds after the call: CTLD checks your position when the call has been recognised.
+- Better switch off the hot microphone. If SRS sends for 15 seconds without a pause, the call is ignored. In the Gazelle: DCS options, special, SA342.
+- The Ka-50 has no intercom in SRS.
+
 ## Measuring the recognition (Python only, without DCS)
 
 `python dcs_voice.py --test AWACS` (also `ATC`, `CARRIER`, or all of them if you leave it out) shows the sentences one after the other.
@@ -152,7 +164,9 @@ If the keys do not work in DCS, start the script with the same rights as DCS.
 
 ## Commands
 
-All phrases are in `PHRASES` in [dcs_voice.py](dcs_voice.py) (English). You can only change them with option B. If the bot is not sure, you get "Say again?".
+Examples of all commands: [COMMANDS.en.md](COMMANDS.en.md).
+
+The phrases are in `PHRASES` in [dcs_voice.py](dcs_voice.py) (English). You can only change them with option B. If the bot is not sure, you get "Say again?".
 Commit, unable and abort only work with `PlayerCapAssignment`, the VID calls only with ROE POLICE or VID, as in the F10 menu.
 
 ## Troubleshooting

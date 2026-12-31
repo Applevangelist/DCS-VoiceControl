@@ -27,6 +27,8 @@ Wer nur funken will, nimmt die EXE. In beiden Fällen läuft der Bot auf demselb
    voice:AddAwacs(myawacs)
    voice:AddFlightControl(myatc)
    voice:AddAirboss(myairboss)
+   voice:AddCtld(myctld)   -- ab VOICECONTROL 0.4.0
+   voice:AddCsar(mycsar)   -- ab VOICECONTROL 0.4.0
    voice:Start()
    ```
 
@@ -133,6 +135,16 @@ Die Frequenzen kommen aus den MOOSE-Objekten. Teilen sich zwei Stellen einen Kan
 
 In einer leeren Mission zum Ausprobieren: `TestAwacs.lua` statt der eigenen `voice`-Zeilen laden (251.000 MHz AM, Blau).
 
+### Intercom: CTLD und CSAR
+
+Truppen, Kisten und Rettung laufen über das Intercom von SRS, eine Frequenz ist nicht nötig. Der Bot (neuer als `exe-5`) hört dort bei allen mit, die das F10-Menü von CTLD oder CSAR haben.
+
+- Im SRS-Client eine Taste für **Intercom PTT** belegen. Sie sendet immer auf das Intercom, egal welches Funkgerät gewählt ist.
+- Vor jedem Befehl steht "Crew" oder "Chief", z. B. "Chief, drop troops". Alles andere wird ignoriert, "Say again?" gibt es hier nicht.
+- Nach dem Ruf noch 2 bis 3 Sekunden ruhig schweben: CTLD prüft die Position erst, wenn der Ruf erkannt ist.
+- Hot Mic besser abschalten. Sendet SRS 15 Sekunden ohne Pause, wird der Spruch ignoriert. In der Gazelle: DCS-Optionen, Spezial, SA342.
+- Die Ka-50 hat in SRS kein Intercom.
+
 ## Erkennung messen (nur Python, ohne DCS)
 
 `python dcs_voice.py --test AWACS` (auch `ATC`, `CARRIER` oder ohne Angabe alle) zeigt die Sätze nacheinander an.
@@ -152,7 +164,9 @@ Reagieren die Tasten in DCS nicht, das Skript mit denselben Rechten starten wie 
 
 ## Befehle
 
-Alle Phrasen stehen in `PHRASES` in [dcs_voice.py](dcs_voice.py) (Englisch). Ändern lassen sie sich nur in Variante B. Bei Unsicherheit kommt "Say again?".
+Beispiele für alle Befehle: [COMMANDS.md](COMMANDS.md).
+
+Die Phrasen stehen in `PHRASES` in [dcs_voice.py](dcs_voice.py) (Englisch). Ändern lassen sie sich nur in Variante B. Bei Unsicherheit kommt "Say again?".
 Commit, Unable und Abort gehen nur mit `PlayerCapAssignment`, die VID-Meldungen nur bei ROE POLICE oder VID, wie im F10-Menü.
 
 ## Fehlersuche

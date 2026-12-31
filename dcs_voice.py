@@ -36,7 +36,7 @@ MIN_SCORE = 80      # below this: "say again"
 MIN_MARGIN = 4      # best command must beat the second best by this much
 STRICT_SCORE = 92   # for commands that are annoying to trigger by mistake
 STRICT = {"CHECK_OUT", "ABORT", "EMERGENCY", "ABORT_TAXI", "ABORT_TAKEOFF",
-          "ABORT_INBOUND", "ABORT_HOLDING", "ABORT_LANDING"}
+          "ABORT_INBOUND", "ABORT_HOLDING", "ABORT_LANDING", "DROP_CRATES", "DROP_TROOPS"}
 
 # Command names must match VOICECONTROL.Commands in VoiceControl.lua.
 PHRASES = {
@@ -93,6 +93,31 @@ PHRASES = {
     },
 }
 
+# Intercom of a helicopter (CTLD and CSAR).
+CREW_PHRASES = {
+    "LOAD_CRATES": ["load crates", "load the crates", "load all"],
+    "DROP_CRATES": ["drop crates", "drop the crates"],
+    "DROP_TROOPS": ["drop troops", "drop the troops", "ropes ropes ropes", "rope rope rope"],
+    "EXTRACT_TROOPS": ["extract troops", "extract the troops"],
+    "BUILD_CRATES": ["build crates", "build the crates"],
+    "REPAIR": ["repair crates", "start repair"],
+    "CARGO": ["say cargo", "cargo status"],
+    "OWN_SMOKE": ["drop smoke", "pop smoke"],
+    "BEACON": ["drop beacon", "drop a beacon"],
+    "SURVIVORS": ["list survivors", "active rescues"],
+    "ON_BOARD": ["who is on board", "passenger status"],
+    "SIGNAL_FLARE": ["request flare", "request signal flare"],
+    "SIGNAL_SMOKE": ["request smoke", "request signal smoke"],
+    "STROBE": ["request strobe", "request infrared strobe"],
+}
+# The intercom also carries normal talk, so every command needs one of these words before it: crew, chief or crew chief.
+# The others are what Whisper sometimes hears instead.
+CREW_KEYWORDS = {"crew", "chief", "crews", "cru", "krew", "chiefs"}
+# "Unload" is close to "load" and often heard as "on load": make it a different word.
+UNLOAD = re.compile(r"\b(unload|offload|(on|un|off) load)\b")
+# Only these may stand between keyword and command, so "the chief said we drop troops" does nothing.
+CREW_FILLERS = {"please", "now", "ok", "okay", "uh", "um", "lets", "go", "ahead", "and"}
+
 # On SRS the frequency tells who is called. Marshal and LSO are two channels of one carrier.
 CHANNEL_PHRASES = {
     "AWACS": PHRASES["AWACS"],
@@ -102,6 +127,7 @@ CHANNEL_PHRASES = {
     "LSO": {"LSO_RADIO_CHECK": ["radio check", "paddles radio check"],
             "STATUS": PHRASES["CARRIER"]["STATUS"],
             "GRADES": PHRASES["CARRIER"]["GRADES"]},
+    "CREW": CREW_PHRASES,
 }
 VOCABULARY = {**PHRASES, **CHANNEL_PHRASES}
 
@@ -119,6 +145,7 @@ ATC_READBACK = re.compile(
 # "Hold position, we got inbound traffic" is not "inbound", "request takeoff again when ready" is no request yet.
 NO_REQUEST = re.compile(r"\b(inbound traffic|request (your )?takeoff (again )?when ready|request takeoff again when|turn(ing)? to final)\b")
 CHATTY = {"LSO"}       # never "say again" here: ball calls are no commands
+MAX_TOKENS = 80        # enough for 15 seconds of fast speech
 MAX_WAIT = 10          # seconds; older calls are dropped if recognition falls behind
 
 # Said before each command in the test, as on the radio.
@@ -205,6 +232,7 @@ class Recognizer:
         self.model = WhisperModel(args.model, device=args.device, cpu_threads=args.threads,
                                   compute_type="int8" if args.device == "cpu" else "float16")
         self.hotwords = {f: ", ".join(p[0] for p in c.values()) for f, c in VOCABULARY.items()}
+        self.hotwords["CREW"] = "Crew, Chief, " + self.hotwords["CREW"]
         # The first run is slow. Do it now, not on the first radio call.
         list(self.model.transcribe(np.zeros(SAMPLE_RATE, "float32"), language="en")[0])
 
@@ -213,6 +241,8 @@ class Recognizer:
         start = time.perf_counter()
         segments, _ = self.model.transcribe(audio, language="en", beam_size=5, vad_filter=True,
                                             condition_on_previous_text=False,
+                                            # Without these two, noise can keep Whisper busy for 40 seconds.
+                                            temperature=0, max_new_tokens=MAX_TOKENS,
                                             hotwords=self.hotwords[facility])
         text = " ".join(s.text.strip() for s in segments)
         return text, time.perf_counter() - start
@@ -337,8 +367,24 @@ def lower_priority():
     kernel32.SetPriorityClass(kernel32.GetCurrentProcess(), 0x4000)  # BELOW_NORMAL
 
 
+def decide_crew(text):
+    """Command said on the intercom, or None. Never "say again": most of it is not meant for the bot."""
+    words = UNLOAD.sub("drop", normalize(text)).split()
+    calls = [i for i, word in enumerate(words) if word in CREW_KEYWORDS]
+    if not calls:
+        return None
+    # Only the last call counts, so a corrected command replaces the first one.
+    words = words[calls[-1] + 1:]
+    command, _ = parse(" ".join(words), "CREW")
+    if command and any(h[2] == command and CREW_FILLERS.issuperset(words[:h[3]]) for h in find(words, "CREW")):
+        return command
+    return None
+
+
 def decide(text, kind):
     """Command to send for a radio call, or None to stay silent."""
+    if kind == "CREW":
+        return decide_crew(text)
     words = set(normalize(text).split())
     if not words or words & READBACK:
         return None
@@ -380,13 +426,14 @@ class SrsBridge:
     def on_mission(self, message):
         self.players = set(message.get("players") or [])
         channels = [{"id": c["id"], "kind": c["kind"], "side": c["side"],
-                     "freq": round(c["freq"] * 1e6), "mod": c["mod"]}
+                     "freq": round(c["freq"] * 1e6), "mod": c["mod"], "unit": c.get("unit", 0)}
                     for c in message.get("channels") or [] if c["kind"] in CHANNEL_PHRASES]
         names = sorted(p for p in self.players if isinstance(p, str))
         shown = ([(c["id"], c["freq"], c["mod"]) for c in channels], names)
         if shown != self.shown:
             self.shown = shown
-            text = ", ".join(f"{i} {f / 1e6:.3f} {'FM' if m == 1 else 'AM'}" for i, f, m in shown[0])
+            text = ", ".join(f"{i} intercom" if m == 2 else f"{i} {f / 1e6:.3f} {'FM' if m == 1 else 'AM'}"
+                             for i, f, m in shown[0])
             print(f"Mission: channels {text or 'none'} | players {', '.join(names) or 'none'}",
                   flush=True)
         for side in {c["side"] for c in channels} - {0} - set(self.passwords) - self.missing:
@@ -438,7 +485,7 @@ class SrsBridge:
                   flush=True)
 
     def work(self, job):
-        from srs_client import decode_opus
+        from srs_client import FRAME_SECONDS, MAX_SECONDS, decode_opus
         received, channel, speaker, frames = job
         if time.monotonic() - received > MAX_WAIT:
             print(f'{speaker["name"]}: call dropped, recognition is too slow')
@@ -446,6 +493,9 @@ class SrsBridge:
         audio = decode_opus(frames)
         if len(audio) < 0.4 * SAMPLE_RATE:
             print(f'[{channel["id"]}] {speaker["name"]}: call too short', flush=True)
+            return
+        if channel["kind"] == "CREW" and len(frames) >= MAX_SECONDS / FRAME_SECONDS:
+            print(f'[{channel["id"]}] {speaker["name"]}: open microphone, ignored', flush=True)
             return
         text, seconds = self.recognizer.transcribe(audio, channel["kind"])
         command = decide(text, channel["kind"])

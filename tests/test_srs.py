@@ -48,7 +48,7 @@ class Server:
             p=c.parse_voice(d); me=s.cl.get(g); 
             if not me: continue
             for h,o in list(s.cl.items()):
-                if h!=g and h in s.ep and (not s.sec or o["Coalition"]==me["Coalition"]) and any(abs(r["freq"]-f)<500 and r["modulation"]==m!=3 for r in o["RadioInfo"]["radios"] for f,m,e in p["radios"]): s.u.sendto(d,s.ep[h])
+                if h!=g and h in s.ep and (not s.sec or o["Coalition"]==me["Coalition"]) and any(r["modulation"]==m!=3 and (r.get("IntercomUnitId")==p["unit_id"] if m==2 else abs(r["freq"]-f)<500) for r in o["RadioInfo"]["radios"] for f,m,e in p["radios"]): s.u.sendto(d,s.ep[h])
     def close(s):
         try: s.t.shutdown(2)
         except OSError: pass   # Windows: a listening socket cannot be shut down
@@ -163,3 +163,32 @@ def test_decide(t,k,e):
 def test_many_channels():
     srv=Server(); a=argparse.Namespace(srs=("127.0.0.1",srv.port),host="127.0.0.1",port=free(),info_port=free()); b=v.SrsBridge(a,{2:"b"},R())
     b.on_mission({"channels":[{"id":str(i),"kind":"ATC","side":2,"freq":120+i,"mod":0} for i in range(25)],"players":["A"]}); assert [len(q.channels) for q in b.clients[2]]==[11,11,3]; assert wait(lambda:len(srv.ep)==3)
+def test_intercom():
+    """The bot hears the intercom of the helicopters it listens to, and knows which one it is."""
+    srv=Server(); got=[]; x=c.SRSClient("127.0.0.1",srv.port,2,"b",lambda s,ch,sp,fr:got.append((ch["id"],sp["unit_id"],len(fr))))
+    x.set_channels([{"id":i,"kind":"CREW","freq":100,"mod":2,"unit":u} for i,u in (("huey",501),("hip",502))]+[{"id":"tower","kind":"ATC","freq":261e6,"mod":0}]); x.start()
+    try:
+        assert wait(lambda:len(srv.ep)==1 and any(o["Coalition"]==2 for o in srv.cl.values()))
+        g={u:peer(srv,f"P{u}",2,u) for u in (501,502,503)}; time.sleep(.2); f=tone(440,.5)
+        for u in g: say(srv,g[u],f,[100.0],u,mod=2)
+        say(srv,g[503],f,[261e6],503,100); assert wait(lambda:len(got)==3); time.sleep(.6)
+        assert sorted(i[:2] for i in got)==[("hip",502),("huey",501),("tower",503)]
+    finally: x.stop()
+@pytest.mark.parametrize("t,e",[(f"{w}, {p}.",k) for w in ("Crew","Chief","Crew chief") for k,ps in v.CREW_PHRASES.items() for p in ps]+[("drop troops",None),("we should drop troops now",None),("Crew, please drop the troops","DROP_TROOPS"),
+ ("Ropes! Ropes! Ropes!",None),("the crew is ready and we will drop troops later",None),("okay, two hundred feet, crew, extract troops","EXTRACT_TROOPS"),("Crew, load crates and drop troops",None),
+ ("crew, load crates, no, crew, drop crates","DROP_CRATES"),("Crew, on load crates","DROP_CRATES"),("Crew, unload crates","DROP_CRATES"),("Crew, unload troops","DROP_TROOPS"),("Crew, unload all",None),("Crew, on load all",None),("crew",None),("Chief, unload crates","DROP_CRATES"),("the chief said we drop troops",None),("",None),("Crew, how is it going back there",None),("screw this, drop crates",None)])
+def test_crew(t,e): assert v.decide(t,"CREW")==e,(t,v.find(v.normalize(t).split(),"CREW")[:2])
+def test_crew_chain(capsys):
+    """Intercom through the real bridge: SRS -> bot -> packet for the mission."""
+    srv=Server(); lp,ip=free(),free(); m=socket.socket(socket.AF_INET,socket.SOCK_DGRAM); m.bind(("127.0.0.1",lp)); m.settimeout(4)
+    b=v.SrsBridge(argparse.Namespace(srs=("127.0.0.1",srv.port),host="127.0.0.1",port=lp,info_port=ip),{2:"b",1:"r"},R()); threading.Thread(target=b.run,daemon=True).start()
+    b.on_mission({"channels":[{"id":"CREW 501","kind":"CREW","side":2,"freq":0,"mod":2,"unit":501}],"players":["A",501]})
+    assert wait(lambda:len(srv.ep)==1 and any(o["Coalition"]==2 for o in srv.cl.values())); a=peer(srv,"A",2,501); time.sleep(.2)
+    WORDS[1800]="chief, drop troops"
+    try:
+        say(srv,a,tone(600,1.2),[100.0],501,mod=2); say(srv,a,tone(1800,16),[100.0],501,100,mod=2,real=.0005); time.sleep(.6)
+        say(srv,a,tone(1800,1.2),[100.0],501,900,mod=2); got=json.loads(m.recv(9999)); assert got=={"unitid":501,"player":"A","channel":"CREW 501","cmd":"DROP_TROOPS"}
+        m.settimeout(.8)
+        with pytest.raises(TimeoutError): m.recv(9999)
+    finally: del WORDS[1800]; m.close()
+    o=capsys.readouterr().out; assert "CREW 501 intercom" in o and "open microphone" in o and "Error" not in o,o

@@ -12,7 +12,7 @@ import threading
 import time
 from pathlib import Path
 
-AM, FM, DISABLED = 0, 1, 3
+AM, FM, INTERCOM, DISABLED = 0, 1, 2, 3
 MSG_UPDATE, MSG_PING, MSG_SYNC, MSG_RADIO_UPDATE = 0, 1, 2, 3
 MSG_CLIENT_DISCONNECT, MSG_VERSION_MISMATCH, MSG_EAM_PASSWORD = 5, 6, 7
 
@@ -114,7 +114,7 @@ def decode_pyav(frames):
 class SRSClient:
     """One connection for one coalition and up to 11 channels.
 
-    channels: list of dicts with id, freq (Hz), mod.
+    channels: list of dicts with id, freq (Hz), mod. The intercom of an aircraft has mod INTERCOM and unit (its unit id in SRS).
     on_call(client, channel, speaker, frames) runs in the receiver thread. speaker has name, side, unit_id.
     """
 
@@ -137,10 +137,10 @@ class SRSClient:
 
     # --- control connection -------------------------------------------------
     def _info(self):
-        def radio(freq=1.0, mod=DISABLED):
+        def radio(freq=1.0, mod=DISABLED, unit=0):
             return {"freq": float(freq), "modulation": mod, "enc": False, "encKey": 0,
-                    "secFreq": 1.0, "retransmit": False}
-        radios = [radio(c["freq"], c["mod"]) for c in self.channels[:RADIOS]]
+                    "secFreq": 1.0, "retransmit": False, "IntercomUnitId": unit}
+        radios = [radio(c["freq"], c["mod"], c.get("unit", 0)) for c in self.channels[:RADIOS]]
         radios += [radio() for _ in range(RADIOS - len(radios))]
         return {"ClientGuid": self.guid, "Name": self.name, "Seat": 0, "Coalition": self.side,
                 "AllowRecord": False, "LatLngPosition": {"lat": 0.0, "lng": 0.0, "alt": 0.0},
@@ -222,7 +222,10 @@ class SRSClient:
     def _channel_for(self, packet):
         for freq, mod, encryption in packet["radios"]:
             for channel in self.channels:
-                if abs(channel["freq"] - freq) < 500 and channel["mod"] == mod and not encryption:
+                if mod == INTERCOM:  # has no frequency, the aircraft counts
+                    if channel["mod"] == INTERCOM and channel["unit"] == packet["unit_id"]:
+                        return channel
+                elif abs(channel["freq"] - freq) < 500 and channel["mod"] == mod and not encryption:
                     return channel
         return None
 

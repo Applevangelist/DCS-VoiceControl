@@ -6,7 +6,7 @@ Sprachsteuerung für DCS World. Spieler funken normal über SRS, der Bot erkennt
 
 ```
 Spieler -> SRS-Client -> SRS-Server -> srs_client.py (Opus, UDP) -> Whisper -> Parser
-        -> JSON per UDP 127.0.0.1:10310 -> VoiceControl.lua -> AWACS / FLIGHTCONTROL / AIRBOSS
+        -> JSON per UDP 127.0.0.1:10310 -> VoiceControl.lua -> AWACS / FLIGHTCONTROL / AIRBOSS / CTLD / CSAR
 VoiceControl.lua -> JSON per UDP 127.0.0.1:10311 -> Bot (Kanäle und Spieler, alle 5 s)
 ```
 
@@ -31,13 +31,14 @@ VoiceControl.lua -> JSON per UDP 127.0.0.1:10311 -> Bot (Kanäle und Spieler, al
 
 - Bot an Mission: `{"unitid", "player", "channel", "cmd"}`. Im Mikrofon- und Textmodus `{"player", "facility", "cmd"}`.
 - Mission an Bot: `{"type": "channels", "channels": [{"id", "kind", "side", "freq" in MHz, "mod"}], "players": [Namen und Objekt-IDs]}`.
-- `kind`: AWACS, ATC, MARSHAL, LSO. Marshal und LSO gehören beide zu AIRBOSS (`CARRIER` in Lua).
+- `kind`: AWACS, ATC, MARSHAL, LSO, CREW. CREW ist das Intercom einer Maschine (`mod` 2, `unit` = Objekt-ID), der Befehl entscheidet zwischen CTLD und CSAR. Marshal und LSO gehören beide zu AIRBOSS (`CARRIER` in Lua).
 
 ## Neuer Befehl
 
 1. Phrase in `PHRASES` (`dcs_voice.py`), bei Marshal und LSO auch `CHANNEL_PHRASES` prüfen.
 2. Gleicher Befehlsname mit Methode in `VOICECONTROL.Commands` (`VoiceControl.lua`).
-3. Aufruf: AWACS bekommt die GROUP, FLIGHTCONTROL den Gruppennamen, AIRBOSS den Unit-Namen.
+3. Beispiel in `COMMANDS.md` und `COMMANDS.en.md` ergänzen. Ein Test vergleicht beide Listen mit den Phrasen.
+4. Aufruf: AWACS bekommt die GROUP, FLIGHTCONTROL den Gruppennamen, AIRBOSS den Unit-Namen.
 
 ## Entscheidungen, die bleiben sollen
 
@@ -58,6 +59,11 @@ VoiceControl.lua -> JSON per UDP 127.0.0.1:10311 -> Bot (Kanäle und Spieler, al
 - Teilen sich Stationen eines Platzes eine Frequenz, sind sie ein Kanal. Es antwortet die zuständige Station unter ihrem Namen.
 - Der Spieler hat schon selbst gesprochen, daher schweigt die TTS-Stimme des Piloten bei Sprachrufen (`_CallWithoutPilotVoice`).
 - Pro Koalition eine SRS-Verbindung mit eigenem Passwort, je 11 Kanäle.
+- Intercom hören: Der Bot trägt die Maschine als `IntercomUnitId` in einen Funkkanal ein, höchstens 11 pro Verbindung.
+- Auf dem Intercom braucht jeder Befehl "Crew" oder "Chief" direkt davor (`CREW_KEYWORDS`), nur Füllwörter dürfen dazwischen. Nie "Say again?".
+  "unload" und "on load" zählen als "drop", sonst würde "unload crates" laden.
+- `temperature=0` und `MAX_TOKENS` bei Whisper nicht entfernen: Geräusch hielt die Erkennung sonst über 40 s auf.
+- Die C-130 braucht keine Befehle für Fracht, sie hat einen Schalter im Cockpit.
 - SRS steht unter GPLv3: keinen Code übernehmen, nur nach `PROTOCOL.md` im SRS-Repo arbeiten. SkyEye (MIT) taugt als Vorlage.
 - Passwörter nur in `server.ini` oder Umgebungsvariablen, nie im Repo, im Log oder als Argument.
 - Code und Kommentare auf Englisch, README auf Deutsch (`README.md`) und Englisch (`README.en.md`), beide immer zusammen ändern. Lua im MOOSE-Stil.
@@ -73,6 +79,8 @@ Noch nicht in echt getestet:
 - Multiplayer, mehrere Sprecher gleichzeitig, Rot und Blau zusammen.
 - FLIGHTCONTROL und AIRBOSS, auch die Erkennung ihrer Phrasen.
 - `start_server.bat`, `server.py` und der Autostart unter Windows.
+
+Am 31.12.2026 mit echtem DCS und SRS bestätigt: Intercom, Schlüsselwort, CTLD (Truppen absetzen, Ladung anzeigen) und CSAR (Vermisste anzeigen). Kisten, Truppen aufnehmen und die CSAR-Signale noch nicht.
 
 ## Offene Punkte
 

@@ -25,6 +25,40 @@ def test_names_match_moose():
         code=open(M+file+".lua",encoding="utf8",errors="replace").read()
         assert set(C[f].keys())==set(v.PHRASES[f])
         for k,e in C[f].items(): assert f"function {cl}:{e[1]}(" in code,(k,e[1])
+    assert sorted([*C.CTLD.keys(),*C.CSAR.keys()])==sorted(v.CREW_PHRASES)
+    for f in ("CTLD","CSAR"):
+        code=open(M+f+".lua",encoding="utf8",errors="replace").read()
+        for k,e in C[f].items(): assert f"function {f}:{e[1]}(" in code,(k,e[1])
+    code=open(M+"CTLD.lua",encoding="utf8",errors="replace").read()
+    for name in ("function CTLD:_GetUnitCapabilities(","function CTLD:IsC130J(","self.CtldUnits =","self.hoverautoloading","self.nobuildmenu"): assert name in code,name
+    code=open(M+"CSAR.lua",encoding="utf8",errors="replace").read()
+    for name in ("self.csarUnits =","self.AllowIRStrobe"): assert name in code,name
+def test_crew():
+    L=LuaRuntime(); g=L.globals(); g.pyjson=lambda x: L.table_from(json.loads(x));
+    L.execute(STUB+src+"\nVOICECONTROL.E=log VOICECONTROL.I=function() end radio={modulation={AM=0,FM=1}}")
+    L.execute('''coalition.getPlayers=function(s) if s~=2 then return {} end local r={} for i,n in ipairs({"Huey","Hornet"}) do
+        r[i]={getPlayerName=function() return "P"..i end,getName=function() return n end,getObjectID=function() return 500+i end} end return r end
+      UNIT.FindByName=function(_,n) return {GetName=function() return n end,GetGroup=function() return group end,GetCoalition=function() return 2 end} end
+      caps={troops=true,crates=true}
+      ctld=fac("CTLD",2) ctld.CtldUnits={Huey="Huey"} ctld.hoverautoloading=true ctld._GetUnitCapabilities=function() return caps end ctld.IsC130J=function() return c130 end
+      ctld._LoadCratesNearby=function(s,g,u) calls[#calls+1]="LOAD "..u:GetName().." "..tostring(s.hoverautoloading) end
+      ctld._ExtractTroops=function() error("boom") end ctld.SmokePositionNow=function(s,u) calls[#calls+1]="SMOKE "..u:GetName() end
+      other=fac("OTHER",2) other.CtldUnits={} csar=fac("CSAR",2) csar.csarUnits={Huey="Huey"}
+      v=VOICECONTROL:New() v:AddCtld(other) v:AddCtld(ctld) v:AddCsar(csar) net.lua2json=function(t) sent=t return "" end v.info={sendto=function() end} v:_SendInfo()''')
+    assert not list(g.errs.values()),list(g.errs.values())
+    assert [(x.id,x.kind,x.mod,x.unit,x.side) for x in g.sent.channels.values()]==[("CREW 501","CREW",2,501,2)]   # not the Hornet
+    say=lambda cmd,**k: g.v._OnPacket(g.v,json.dumps({"player":"P1","unitid":501,"channel":"CREW 501","cmd":cmd,**k}))
+    for c in ("LOAD_CRATES","DROP_TROOPS","OWN_SMOKE","SURVIVORS"): say(c)
+    assert list(g.calls.values())==["LOAD Huey false",list(g.calls.values())[1],"SMOKE Huey","CSAR_DisplayActiveSAR:Huey:nil"]
+    assert list(g.calls.values())[1].startswith("CTLD_UnloadTroops:GROUP:") and L.eval("ctld.hoverautoloading")
+    with pytest.raises(Exception,match="boom"): say("EXTRACT_TROOPS")
+    assert L.eval("ctld.hoverautoloading")          # restored after an error, too
+    n=len(list(g.calls.values()))
+    say("STROBE"); L.execute("ctld.nobuildmenu=true"); say("BUILD_CRATES"); L.execute("c130=true"); say("LOAD_CRATES"); L.execute("caps={}"); say("DROP_TROOPS"); say("DROP_CRATES")
+    say("LOAD_CRATES",player="P2",unitid=502)       # the Hornet has no CTLD
+    say("PICTURE"); say("_Stop"); assert len(list(g.calls.values()))==n
+    L.execute("csar.AllowIRStrobe=true"); say("STROBE"); assert len(list(g.calls.values()))==n+1
+    L.execute("ctld.CtldUnits={} csar.csarUnits={} v:_SendInfo()"); assert not list(g.sent.channels.values())
 STUB='''
 calls={} msgs={} errs={}
 BASE={} function BASE:New() return {} end
@@ -143,3 +177,12 @@ def test_testmode(tmp_path,monkeypatch,capsys):
     d=glob.glob("recordings/*")[0]; assert len(glob.glob(d+"/*.wav"))==3
     texts[:]=T; monkeypatch.setattr(sys,"argv",["x","--replay",d,"--model","medium.en"]); v.main(); o2=capsys.readouterr().out
     assert "medium.en on cpu" in o2 and "/3 correct" in o2; assert len(glob.glob(d+"/*.csv"))==2
+@pytest.mark.parametrize("name",["COMMANDS.md","COMMANDS.en.md"])
+def test_command_list(name):
+    """The list shows every command, and every example in it works on its channel."""
+    parts=(ROOT/name).read_text(encoding="utf8").split("\n## ")[1:]
+    for part,kind in zip(parts,("AWACS","ATC","MARSHAL","LSO","CREW")):
+        rows=[re.findall('"([^"]+)"',l.split("|")[1]) for l in part.splitlines() if l.startswith('| "')]
+        found=[{v.decide(p,kind) for p in r} for r in rows]
+        assert all(len(f)==1 for f in found),(kind,rows,found)
+        assert sorted(next(iter(f)) for f in found)==sorted(v.CHANNEL_PHRASES[kind]),kind
