@@ -35,6 +35,23 @@ def radio_text(freq, mod, encryption=0):
     return f"{freq / 1e6:.3f} {MODULATIONS.get(mod, mod)}" + (f" ENCRYPTED {encryption}" if encryption else "")
 
 
+class NoUdpAnswer(OSError):
+    """TCP works, but the server does not answer our pings on UDP."""
+
+
+def udp_hint(address):
+    """What to check if UDP does not work. address is (IP of the server, port)."""
+    # The server accepts TCP on all addresses, but UDP only on SERVER_IP.
+    host, port = address
+    if host.startswith("127.") or host == "::1":
+        return (f"SRS: signed in, but nothing comes back on UDP. Set SERVER_IP to 0.0.0.0 in server.cfg "
+                f"of the SRS server and restart it. If it is 0.0.0.0 already, check if another "
+                f"program uses UDP port {port}, or if an antivirus program blocks UDP.")
+    return (f"SRS: signed in, but nothing comes back on UDP from {host}. If SRS runs on this PC, "
+            f"use srs = 127.0.0.1:{port} and SERVER_IP 0.0.0.0 in server.cfg of the SRS server. Else allow port {port} for UDP in the firewall, not "
+            f"only for TCP, and try without VPN.")
+
+
 def new_guid():
     alphabet = string.ascii_letters + string.digits
     return "".join(secrets.choice(alphabet) for _ in range(GUID_LENGTH))
@@ -132,6 +149,7 @@ class SRSClient:
         self.calls = {}        # (GUID, channel id) -> call in progress
         self.tcp = self.udp = None
         self.last_udp = 0
+        self.hinted = False
         self.stopped = threading.Event()
         self.send_lock = threading.Lock()
 
@@ -267,6 +285,7 @@ class SRSClient:
             self.tcp = socket.create_connection(self.address, timeout=10)
             self.tcp.settimeout(None)
             self.udp = socket.socket(self.tcp.family, socket.SOCK_DGRAM)
+            self.server = self.tcp.getpeername()[:2]
             self.udp.connect(self.tcp.getpeername())
             self.udp.settimeout(0.1)
             reader = threading.Thread(target=self._read_tcp, args=(self.tcp,), daemon=True)
@@ -283,7 +302,7 @@ class SRSClient:
                         self._send(MSG_PING)
                     next_ping = now + (PING_SECONDS if next_ping else 1)
                 if now - self.last_udp > DEAD_SECONDS:
-                    raise OSError("no UDP answer")
+                    raise NoUdpAnswer("no UDP answer")
                 try:
                     data = self.udp.recv(2048)
                     self.last_udp = now = time.monotonic()
@@ -310,15 +329,20 @@ class SRSClient:
         wait = 1
         while not self.stopped.is_set():
             started = time.monotonic()
+            hint = False
             try:
                 self._session()
                 reason = "connection closed"
             except OSError as error:
                 reason = str(error)
+                hint = isinstance(error, NoUdpAnswer)
             if self.stopped.is_set():
                 return
             wait = 1 if time.monotonic() - started > 60 else min(wait * 2, 30)
             print(f"SRS: {reason}. Next try in {wait} s.", flush=True)
+            if hint and not self.hinted:
+                self.hinted = True  # once is enough
+                print(udp_hint(self.server), flush=True)
             self.stopped.wait(wait)
 
     def start(self):
