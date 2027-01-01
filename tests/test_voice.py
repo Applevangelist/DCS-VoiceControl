@@ -186,3 +186,9 @@ def test_command_list(name):
         found=[{v.decide(p,kind) for p in r} for r in rows]
         assert all(len(f)==1 for f in found),(kind,rows,found)
         assert sorted(next(iter(f)) for f in found)==sorted(v.CHANNEL_PHRASES[kind]),kind
+def test_second_port(monkeypatch):
+    """Class and bot agree: the second port is the next one."""
+    L=LuaRuntime(); L.execute(STUB+src); assert [L.eval(f"VOICECONTROL:New({p}).infoport") for p in ("","15310")]==[10311,15311]
+    seen=[]; monkeypatch.setattr(v,"run_srs",lambda a:seen.append((a.port,a.info_port)))
+    for extra in ([],["--port","15310"],["--port","15310","--info-port","15399"]): monkeypatch.setattr(sys,"argv",["x","--srs","127.0.0.1:5002",*extra]); v.main()
+    assert seen==[(10310,10311),(15310,15311),(15310,15399)]

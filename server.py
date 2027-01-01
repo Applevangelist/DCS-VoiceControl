@@ -59,7 +59,8 @@ def load_settings(path):
     if not found:
         raise SystemExit(f"{path.name}: set blue_password, red_password or both.")
     try:
-        port, info_port = voice.getint("port", 10310), voice.getint("info_port", 10311)
+        port = voice.getint("port", 10310)
+        info_port = voice.getint("info_port", port + 1)  # as in VOICECONTROL:New()
     except ValueError:
         raise SystemExit(f"{path.name}: port and info_port must be numbers.") from None
     if port == info_port or not all(1024 <= p <= 65535 for p in (port, info_port)):

@@ -604,10 +604,12 @@ def main():
     ap.add_argument("--srs", metavar="HOST:PORT", type=server_address,
                     help="listen on this SRS server instead of the microphone")
     ap.add_argument("--debug", action="store_true", help="show what SRS reports (with --srs)")
-    ap.add_argument("--info-port", type=int, default=10311,
-                    help="port on which the mission reports its channels")
+    ap.add_argument("--info-port", type=int,
+                    help="port on which the mission reports its channels (default: --port plus one)")
     ap.add_argument("--threads", type=int, default=4, help="CPU cores for the recognition")
     args = ap.parse_args()
+    if args.info_port is None:
+        args.info_port = args.port + 1  # as in VOICECONTROL:New()
     if args.srs:
         try:
             return run_srs(args)

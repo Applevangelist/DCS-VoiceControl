@@ -98,12 +98,9 @@ Gilt für `VoiceControl.exe` und `start_server.bat`.
 - **Adresse und Passwörter:** `srs` ist die Adresse des SRS-Servers. `blue_password` und `red_password` sind die Passwörter des External AWACS Mode, eine Seite kann leer bleiben.
   Sie stehen dort im Klartext, die Datei bleibt lokal.
 - **Ports:** 10310 und 10311 sind der Standard und passen zur Mission. Sind sie belegt, z. B. bei mehreren DCS-Instanzen,
-  andere eintragen, z. B. 15310 und 15311, und dieselben in der Mission setzen, vor `voice:Start()`:
-
-  ```lua
-  voice = VOICECONTROL:New(15310)
-  voice.infoport = 15311
-  ```
+  nur `port` ändern, z. B. auf 15310, und denselben in der Mission angeben: `voice = VOICECONTROL:New(15310)`.
+  Der zweite Port ist immer der nächste, hier also 15311.
+  Mit VOICECONTROL vor 0.4.1 in der Mission zusätzlich `voice.infoport = 15311` setzen, vor `voice:Start()`.
 
   Beide sind nur lokal (127.0.0.1) und brauchen keine Freigabe in der Firewall.
 - **Modell und Kerne:** `model` ist das Whisper-Modell, andere als `small.en` werden beim ersten Start heruntergeladen. `threads` begrenzt die Kerne, die Priorität liegt unter der von DCS.
@@ -180,7 +177,7 @@ Commit, Unable und Abort gehen nur mit `PlayerCapAssignment`, die VID-Meldungen 
 - Zeigen, welche Clients und Funkgeräte SRS meldet und was gefunkt wird (vorher den laufenden Bot beenden, fragt nach den Passwörtern):
   - EXE, in der Eingabeaufforderung im Ordner: `VoiceControl.exe --bot --srs 127.0.0.1:5002 --model models\small.en --debug`
   - Python: `python dcs_voice.py --srs 127.0.0.1:5002 --debug`
-  - Bei anderen Ports zusätzlich `--port 15310 --info-port 15311`
+  - Bei anderen Ports zusätzlich `--port 15310`
 - Python, `ModuleNotFoundError: No module named ...`: Die Pakete fehlen in dem Python, das benutzt wird, meist in einer leeren `.venv`. Schritt 2 von Variante B ausführen.
 
 ## Lizenz
